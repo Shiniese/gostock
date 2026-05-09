@@ -35,6 +35,34 @@ func setRequestHeaders(req *http.Request) *http.Request {
 	return req
 }
 
+// 发送HTTP请求并获取响应数据，支持失败重试与指数退避策略
+// 
+// 功能特性：
+//   - 自动处理请求上下文的生命周期，支持超时和主动取消
+//   - 对服务端5xx错误、Too Many Requests(429)错误、网络层面可重试错误自动重试
+//   - 重试采用指数退避策略，等待时间随重试次数递增，避免打垮服务端
+//   - 默认请求超时时间为10秒，超时后会终止当前请求
+//
+// 参数说明：
+//   ctx:        上下文对象，用于控制请求的取消和超时，会传递到整个HTTP请求生命周期
+//   method:     HTTP请求方法，支持http.MethodGet、http.MethodPost等标准HTTP方法
+//   url:        请求的目标URL地址
+//   query:      URL查询参数，RawQuery格式（例如"a=1&b=2"），会自动拼接到URL后
+//   body:       请求体，仅对POST/PUT等需要携带请求体的方法生效，允许为nil
+//
+// 返回值：
+//   []byte: 响应体的字节数组，请求成功时返回
+//   error:  错误信息，可能的错误类型包括：
+//           - 上下文取消/超时错误（ctx.Err()）
+//           - 请求构造错误
+//           - 非重试类错误/重试耗尽后最终的错误
+//           - 响应体读取错误
+//           - 自定义httpError类型（包含HTTP状态码和状态描述，对应>=500或429的返回状态）
+//
+// 注意事项：
+//   1. 如果传入的body非空，函数会预读整个body到内存中用于重试，超大请求体需评估内存占用
+//   2. 所有成功返回的响应（状态码<500且不是429）的Body会被自动关闭，无需外部处理
+//   3. 重试次数由全局常量defaultMaxRetries控制，最大等待时间由defaultMaxWait控制
 func requestData(ctx context.Context, method string, url string, query string, body io.Reader) ([]byte, error) {
 
 	var bodyBytes []byte

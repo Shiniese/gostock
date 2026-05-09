@@ -9,9 +9,9 @@ build/
 *.test
 *.out
 
-# Picoclaw specific
+# gostock specific
 
-# PicoClaw
+# gostock
 gostock
 test*
 build/

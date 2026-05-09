@@ -40,6 +40,32 @@ var adjustToCode = map[AdjustType]string{
 	AdjustTypeHfq:	"2",
 }
 
+// 获取中国A股股票的历史K线数据，支持日/周/月K线周期以及前复权/后复权/不复权的价格调整方式
+// 
+// 参数说明:
+//   symbol: A股股票代码，6开头的沪市股票(如"600000")、0/3开头的深市/创业板股票(如"000001")
+//   period: K线周期，可选值：
+//           KlinePeriodDaily  日K线
+//           KlinePeriodWeekly 周K线
+//           KlinePeriodMonthly 月K线
+//   startDate: 数据起始日期，格式为"YYYYMMDD"，例如"20230101"代表2023年1月1日
+//   endDate: 数据结束日期，格式为"YYYYMMDD"，例如"20231231"代表2023年12月31日
+//   adjust: 复权类型，可选值：
+//           AdjustTypeQfq     前复权
+//           AdjustTypeHfq     后复权
+//           空字符串          不复权
+//
+// 返回值:
+//   []internal.Kline: K线数据列表，按日期升序排列，每个元素包含开盘价、收盘价、成交量等完整K线字段
+//   error: 调用失败时返回错误信息，可能的错误场景：
+//          - period参数不在可选范围内
+//          - adjust参数不在可选范围内
+//          - 网络请求异常
+//          - 接口返回数据解析失败
+//
+// 示例:
+//  // 获取平安银行2023年的日K前复权数据
+//  klines, err := FetchStockZhAHist("000001", KlinePeriodDaily, "20230101", "20231231", AdjustTypeQfq)
 func FetchStockZhAHist(symbol string, period KlinePeriod, startDate string, endDate string, adjust AdjustType) ([]internal.Kline, error) {
 
 	if _, ok := periodToCode[period]; !ok {
