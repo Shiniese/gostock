@@ -84,74 +84,42 @@ func CalcIndicators(kLines []internal.Kline, endDate string, threshold, calcThre
 		kLines[i].StockIndicator = &indicators[i]
 	}
 
+	mPrice, _ := mPrice(turnovers, volumes)
+
 	macd, macds, macdh := Macd(closes)
-
 	kdjk, kdjd, kdjj := Stoch(highs, lows, closes)
-
 	bollUb, boll, bollLb := Boll(closes)
-
 	trix, trix20Sma := Trix(closes)
-
-	mPrice, mPriceSf1 := mPrice(turnovers, volumes)
-
-	cr, crMa1, crMa2, crMa3 := Cr(closes, highs, lows, mPrice, mPriceSf1)
-
+	cr, crMa1, crMa2, crMa3 := Cr(closes, highs, lows)
 	rsi, rsi6, rsi12, rsi24 := Rsi(closes)
-
 	vr, vr6Sma := Vr(closes, volumes, changePcts)
-
 	atr, tr := Atr(highs, lows, closes)
-
 	pdi, mdi, dx, adx, adxr := Dmi(highs, lows, closes, atr)
-
 	wr6, wr10, wr14 := Wr(highs, lows, closes)
-
 	cci, cci84 := Cci(highs, lows, closes)
-
 	dma, dma10Sma := Dma(closes)
-
 	tema := Tema(closes)
-
 	mfi, mfisma := Mfi(highs, lows, closes, volumes)
-
 	vwma, mvwma := Vwma(closes, volumes, turnovers)
-
 	ppo, ppos, ppoh := Ppo(closes)
-
 	stochrsiK, stochrsiD := Stochrsi(closes, rsi)
-
 	wt1, wt2 := Wt(closes, mPrice)
-
 	supertrendUb, supertrendLb, supertrend := Supertrend(highs, lows, closes, atr)
-
 	roc, rocma, rocema := Roc(closes)
-
 	obv := talib.Obv(closes, volumes)
 	cleanNan(obv)
-
 	sar := talib.Sar(highs, lows, 0.02, 0.2)
 	cleanNan(sar)
-
 	psy, psyma := Psy(closes, prevCloses)
-
 	br, ar := Brar(closes, highs, lows, opens, prevCloses)
-
 	emv, emva := Emv(closes, highs, lows, turnovers)
-
 	bias, bias12, bias24 := Bias(closes)
-
 	dpo, madpo := Dpo(closes)
-
 	vhf := Vhf(closes, prevCloses)
-
 	rvi, rvis := Rvi(closes, highs, lows, opens, prevCloses)
-
 	fi, force2, force13 := Fi(closes, volumes)
-
 	eneUe, eneLe, ene := Ene(closes)
-
 	vol5, vol10 := Vol(closes, volumes)
-
 	ma20, ma200 := Ma(closes)
 
 	for i := range indicators {
@@ -235,6 +203,21 @@ func CalcIndicators(kLines []internal.Kline, endDate string, threshold, calcThre
 			Vol10:        vol10[i],
 			Ma20:         ma20[i],
 			Ma200:        ma200[i],
+		}
+	}
+
+	for i := range kLines {
+		isBuy, buyScore := GuessBuy(kLines[i])
+		isSell, sellScore := GuessSell(kLines[i])
+		kLines[i].BuyScore = buyScore
+		kLines[i].SellScore = sellScore
+
+		if isBuy {
+			kLines[i].IndicatorAdvice = "buy"
+		} else if isSell {
+			kLines[i].IndicatorAdvice = "sell"
+		} else {
+			kLines[i].IndicatorAdvice = "hold"
 		}
 	}
 

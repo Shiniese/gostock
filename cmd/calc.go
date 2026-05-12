@@ -13,15 +13,15 @@ import (
 )
 
 var (
-	filePath	string
-	calcEndDate	string
-	threshold	int
-	calcThreshold	int
+	filePath      string
+	calcEndDate   string
+	threshold     int
+	calcThreshold int
 )
 
 var calcCmd = &cobra.Command{
-	Use:	"calc",
-	Short:	"从CSV文件读取K线数据并计算股票指标",
+	Use:   "calc",
+	Short: "从CSV文件读取K线数据并计算股票指标",
 	Long: `从指定的CSV文件读取K线数据，结合输入的结束日期和阈值参数，计算生成股票指标结果。
 示例用法:
   ./gostock calc --csv ./kline.csv --end-date 20240520 --threshold 5 --calc-threshold 10`,
@@ -88,7 +88,7 @@ var calcCmd = &cobra.Command{
 		if format != "" {
 			format = format[1:]
 		}
-		outputFile(kLinesWithIndicator, filePath+"_indicator.csv", format)
+		outputFile(kLinesWithIndicator, filePath+"_indicator."+format, format)
 
 		return nil
 	},
@@ -109,8 +109,8 @@ func init() {
 }
 
 type ParameterError struct {
-	Param	string
-	Reason	string
+	Param  string
+	Reason string
 }
 
 func (e *ParameterError) Error() string {
@@ -118,8 +118,8 @@ func (e *ParameterError) Error() string {
 }
 
 type RuntimeError struct {
-	Step	string
-	Err	error
+	Step string
+	Err  error
 }
 
 func (e *RuntimeError) Error() string {

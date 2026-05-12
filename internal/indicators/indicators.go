@@ -20,6 +20,18 @@ func Macd(closes []float64) (macd, macds, macdh []float64) {
 	return
 }
 
+// Macd - 东方财富版本
+func MacdEM(closes []float64) (macd, macds, macdh []float64) {
+	macd, macds, macdh = Macd(closes)
+
+	// 保持结果与东方财富一致
+	for i := range macdh {
+		macdh[i] = macdh[i] * 2
+	}
+
+	return
+}
+
 func Stoch(highs, lows, closes []float64) (kdjk, kdjd, kdjj []float64) {
 	kdjk, kdjd = talib.Stoch(highs, lows, closes, 9, 5, 1, 5, 1)
 
@@ -54,6 +66,15 @@ func Trix(closes []float64) (trix, trix20Sma []float64) {
 	return
 }
 
+// mPrice 计算基于成交额和成交量的均价序列，并生成滞后一期的均价序列。
+//
+// 参数:
+//   - turnovers: 成交额序列，每个元素代表对应周期的成交金额。
+//   - volumes: 成交量序列，每个元素代表对应周期的成交数量。
+//
+// 返回值:
+//   - mPrice: 计算得到的均价序列。当成交量为0时，对应位置的均价保持为零值。
+//   - mPriceSf1: 将 mPrice 序列向后滞后一个单位（shift by 1）后的序列，缺失值以0填充。
 func mPrice(turnovers, volumes []float64) (mPrice, mPriceSf1 []float64) {
 	mPrice = make([]float64, len(turnovers))
 	for i := range mPrice {
@@ -65,8 +86,14 @@ func mPrice(turnovers, volumes []float64) (mPrice, mPriceSf1 []float64) {
 
 	return
 }
-func Cr(closes, highs, lows, mPrice, mPriceSf1 []float64) (cr, crMa1, crMa2, crMa3 []float64) {
+func Cr(closes, highs, lows []float64) (cr, crMa1, crMa2, crMa3 []float64) {
 	n := len(closes)
+
+	mPrice := make([]float64, n)
+	for i := range mPrice {
+		mPrice[i] = (highs[i] + lows[i]) / 2
+	}
+	mPriceSf1 := shift(mPrice, 1, mPrice[0])
 
 	hM := make([]float64, n)
 	mL := make([]float64, n)
@@ -87,9 +114,9 @@ func Cr(closes, highs, lows, mPrice, mPriceSf1 []float64) (cr, crMa1, crMa2, crM
 	cleanNan(cr)
 	cleanInf(cr)
 
-	crMa1 = talib.Sma(cr, 5)
-	crMa2 = talib.Sma(cr, 10)
-	crMa3 = talib.Sma(cr, 20)
+	crMa1 = talib.Sma(cr, 10)
+	crMa2 = talib.Sma(cr, 20)
+	crMa3 = talib.Sma(cr, 40)
 
 	cleanNan(crMa1)
 	cleanNan(crMa2)
@@ -161,6 +188,23 @@ func Atr(highs, lows, closes []float64) (atr, tr []float64) {
 }
 
 func Dmi(highs, lows, closes, atr []float64) (pdi, mdi, dx, adx, adxr []float64) {
+	pdi = talib.PlusDI(highs, lows, closes, 14)
+	mdi = talib.MinusDI(highs, lows, closes, 14)
+	dx = talib.Dx(highs, lows, closes, 14)
+	adx = talib.Adx(highs, lows, closes, 6)
+	adxr = talib.AdxR(highs, lows, closes, 6)
+
+	cleanNan(pdi)
+	cleanNan(mdi)
+	cleanNan(dx)
+	cleanNan(adx)
+	cleanNan(adxr)
+
+	return
+}
+
+// Dmi的 StockStats 版本实现
+func DmiStockStats(highs, lows, closes, atr []float64) (pdi, mdi, dx, adx, adxr []float64) {
 	n := len(highs)
 
 	highDelta := diff(highs)
@@ -212,6 +256,20 @@ func Wr(highs, lows, closes []float64) (wr6, wr10, wr14 []float64) {
 	cleanNan(wr6)
 	cleanNan(wr10)
 	cleanNan(wr14)
+
+	return
+}
+
+// WillR - 东方财富版本
+func WrEM(highs, lows, closes []float64) (wr6, wr10, wr14 []float64) {
+	wr6, wr10, wr14 = Wr(highs, lows, closes)
+
+	// 保持结果与东方财富一致
+	for i := range wr6 {
+		wr6[i] = -wr6[i]
+		wr10[i] = -wr10[i]
+		wr14[i] = -wr14[i]
+	}
 
 	return
 }
