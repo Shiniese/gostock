@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"math/rand"
 	"net"
 	"net/http"
 	"time"
@@ -16,6 +17,15 @@ const (
 	defaultInitialWait = 1 * time.Second
 	defaultMaxWait     = 60 * time.Second
 )
+
+var client = &http.Client{
+	Timeout: 10 * time.Second,
+	Transport: &http.Transport{
+		MaxIdleConns:        320,
+		MaxIdleConnsPerHost: 32,
+		IdleConnTimeout:     30 * time.Second,
+	},
+}
 
 func setRequestHeaders(req *http.Request) *http.Request {
 	req.Header.Set("Accept", "*/*")
@@ -76,9 +86,6 @@ func requestData(ctx context.Context, method string, url string, query string, b
 		}
 	}
 
-	client := &http.Client{
-		Timeout: 10 * time.Second,
-	}
 	var lastErr error
 	var resp *http.Response
 
@@ -101,9 +108,7 @@ func requestData(ctx context.Context, method string, url string, query string, b
 
 		resp, err = client.Do(req)
 		if err == nil {
-
 			if resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests {
-
 				defer resp.Body.Close()
 				return io.ReadAll(resp.Body)
 			}
@@ -112,7 +117,6 @@ func requestData(ctx context.Context, method string, url string, query string, b
 
 			_ = resp.Body.Close()
 		} else {
-
 			if !isRetryableError(err) {
 				lastErr = err
 				break
@@ -124,7 +128,8 @@ func requestData(ctx context.Context, method string, url string, query string, b
 			break
 		}
 
-		waitTime := min(time.Duration(math.Pow(2, float64(attempt)))*defaultInitialWait, defaultMaxWait)
+		baseWait := min(time.Duration(math.Pow(2, float64(attempt)))*defaultInitialWait, defaultMaxWait)
+		waitTime := time.Duration(rand.Int63n(int64(baseWait)))
 
 		select {
 		case <-ctx.Done():
