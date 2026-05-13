@@ -60,7 +60,6 @@ type DataJson struct {
 }
 
 func (nf *NullableFloat64) UnmarshalJSON(data []byte) error {
-
 	var f float64
 	if err := json.Unmarshal(data, &f); err == nil {
 		*nf = NullableFloat64(f)
@@ -87,6 +86,7 @@ func (nf *NullableFloat64) UnmarshalJSON(data []byte) error {
 
 type StockZhAHist struct {
 	Data struct {
+		Name   string  `json:"name"`
 		Klines []Kline `json:"klines"`
 	} `json:"data"`
 }
@@ -136,7 +136,6 @@ func (k Kline) String() string {
 }
 
 func (k *Kline) UnmarshalJSON(data []byte) error {
-
 	var str string
 	if err := json.Unmarshal(data, &str); err != nil {
 		return err

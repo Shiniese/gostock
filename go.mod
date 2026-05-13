@@ -8,6 +8,7 @@ require (
 	github.com/stretchr/testify v1.11.1
 	gorm.io/driver/sqlite v1.6.0
 	gorm.io/gorm v1.31.1
+	github.com/gocarina/gocsv v0.0.0-20240520201108-78e41c74b4b1
 )
 
 require (

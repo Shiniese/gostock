@@ -73,7 +73,6 @@ func init() {
 }
 
 func validateParams() error {
-
 	if ok, _ := regexp.MatchString(`^\d{6}$`, symbol); !ok {
 		return fmt.Errorf("股票代码必须是6位数字，当前值: %s", symbol)
 	}

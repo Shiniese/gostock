@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,14 +9,15 @@ import (
 	"strings"
 
 	"gostock/internal"
+
+	"github.com/gocarina/gocsv"
 )
 
 func outputFile(klines []internal.Kline, outputFilepath string, format string) error {
-
 	var writer *os.File
 	var err error
-	if outputFilepath != "" {
 
+	if outputFilepath != "" {
 		dir := filepath.Dir(outputFilepath)
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			return fmt.Errorf("创建输出目录失败: %w", err)
@@ -45,7 +45,6 @@ func outputFile(klines []internal.Kline, outputFilepath string, format string) e
 }
 
 func inputFile(filePath string) (kLines []internal.Kline, err error) {
-
 	file, err := os.Open(filePath)
 	if err != nil {
 		return nil, &RuntimeError{Step: "打开文件", Err: err}
@@ -65,8 +64,8 @@ func inputFile(filePath string) (kLines []internal.Kline, err error) {
 		kLines, err = inputCSV(file)
 	case ".json":
 		kLines, err = inputJSON(file)
-	default:
 
+	default:
 		return nil, fmt.Errorf("不支持的文件类型: %s", ext)
 	}
 
@@ -74,110 +73,68 @@ func inputFile(filePath string) (kLines []internal.Kline, err error) {
 }
 
 func outputTable(klines []internal.Kline, writer *os.File) error {
-
-	header := "日期\t开盘价\t收盘价\t最高价\t最低价\t成交量\t成交额\t振幅(%)\t涨跌幅(%)\t涨跌额\t换手率(%)\n"
+	header := strings.Join(internal.Kline{}.GetJsonFields(), "\t") + "\n"
 	if _, err := writer.WriteString(header); err != nil {
 		return err
 	}
 
-	if _, err := writer.WriteString("---------------------------------------------------------------------------------------------------\n"); err != nil {
+	if _, err := writer.WriteString(strings.Repeat("-", 100) + "\n"); err != nil {
 		return err
 	}
 
 	for _, k := range klines {
-		line := fmt.Sprintf("%s\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f%%\t%.2f%%\t%.2f\t%.2f%%\n",
-			k.Date, k.Open, k.Close, k.High, k.Low, k.Volume, k.Turnover, k.Amplitude, k.ChangePct, k.ChangeAmt, k.TurnoverRate,
-		)
+		line := strings.Join(k.GetFieldStringValues(), "\t") + "\n"
 		if _, err := writer.WriteString(line); err != nil {
 			return err
 		}
 	}
-	fmt.Printf("\n共查询到%d条K线数据\n", len(klines))
+
 	return nil
 }
 
 func outputJSON(klines []internal.Kline, writer *os.File) error {
 	encoder := json.NewEncoder(writer)
 	encoder.SetIndent("", "  ")
-	return encoder.Encode(klines)
+
+	err := encoder.Encode(klines)
+	if err != nil {
+		return fmt.Errorf("写入JSON文件失败: %w", err)
+	}
+
+	return nil
 }
 
 func inputJSON(reader *os.File) ([]internal.Kline, error) {
-
 	var kLines []internal.Kline
 
 	data, _ := io.ReadAll(reader)
-	fmt.Println(string(data))
-
-	json.Unmarshal(data, &kLines)
+	err := json.Unmarshal(data, &kLines)
+	if err != nil {
+		return nil, fmt.Errorf("解析JSON文件失败: %w", err)
+	}
 
 	return kLines, nil
 }
 
 func outputCSV(klines []internal.Kline, writer *os.File) error {
-	csvWriter := csv.NewWriter(writer)
-	defer csvWriter.Flush()
+	gocsv.TagName = "json"
 
-	header := klines[0].GetJsonFields()
-	if klines[0].StockIndicator != nil {
-		header = append(klines[0].GetJsonFields(), klines[0].StockIndicator.GetJsonFields()...)
+	err := gocsv.MarshalFile(klines, writer)
+	if err != nil {
+		return fmt.Errorf("写入CSV文件失败: %w", err)
 	}
 
-	if err := csvWriter.Write(header); err != nil {
-		return err
-	}
-
-	for _, k := range klines {
-		row := k.GetFieldStringValues()
-		if k.StockIndicator != nil {
-			row = append(k.GetFieldStringValues(), k.StockIndicator.GetFieldStringValues()...)
-		}
-
-		if err := csvWriter.Write(row); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
 func inputCSV(reader *os.File) ([]internal.Kline, error) {
-	csvReader := csv.NewReader(reader)
+	var kLines []internal.Kline
+	gocsv.TagName = "json"
 
-	csvReader.TrimLeadingSpace = true
-
-	header, err := csvReader.Read()
+	err := gocsv.UnmarshalFile(reader, &kLines)
 	if err != nil {
-		return nil, fmt.Errorf("读取CSV表头失败: %w", err)
+		return nil, fmt.Errorf("解析CSV文件失败: %w", err)
 	}
 
-	expectedHeader := internal.Kline{}.GetJsonFields()
-	for i := range expectedHeader {
-		if header[i] != expectedHeader[i] {
-			return nil, fmt.Errorf("CSV格式不匹配，第%d列表头应为'%s'，实际为'%s'",
-				i+1, expectedHeader[i], header[i])
-		}
-	}
-
-	records, err := csvReader.ReadAll()
-	fmt.Println(records[0])
-
-	if err != nil {
-		return nil, fmt.Errorf("读取CSV数据失败: %w", err)
-	}
-
-	klines := make([]internal.Kline, 0, len(records))
-	for rowIdx, record := range records {
-
-		lineNum := rowIdx + 2
-		var k internal.Kline
-
-		err := k.ParseStringArr2Kline(record)
-		if err != nil {
-			return nil, fmt.Errorf("第%d行数据解析失败: %v, 错误: %w", lineNum, record, err)
-		}
-
-		klines = append(klines, k)
-	}
-
-	return klines, nil
+	return kLines, nil
 }

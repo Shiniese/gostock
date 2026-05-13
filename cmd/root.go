@@ -9,7 +9,6 @@ import (
 var rootCmd = &cobra.Command{
 	Use:   "gostock",
 	Short: "A brief description of your application",
-
 	Long: `
  ██████╗  ██████╗ ███████╗████████╗ ██████╗  ██████╗██╗  ██╗
 ██╔════╝ ██╔═══██╗██╔════╝╚══██╔══╝██╔═══██╗██╔════╝██║ ██╔╝
@@ -28,5 +27,4 @@ func Execute() {
 }
 
 func init() {
-
 }

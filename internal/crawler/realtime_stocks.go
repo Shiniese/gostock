@@ -109,17 +109,14 @@ func FetchStocks() ([]Stock, error) {
 	}
 
 	sem := make(chan struct{}, maxConcurrency)
-
 	resultChan := make(chan []Stock, pageCount-1)
 	var wg sync.WaitGroup
 
 	for page := 2; page <= pageCount; page++ {
 		wg.Add(1)
-
 		sem <- struct{}{}
 
 		go func(p int) {
-
 			defer func() {
 				<-sem
 				wg.Done()

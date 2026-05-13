@@ -7,25 +7,25 @@ import (
 
 type Kline struct {
 	Code string `json:"股票代码" gorm:"column:code;type:varchar(32);not null;comment:股票代码"`
+	Name string `json:"股票名称" gorm:"column:name;type:varchar(32);not null;comment:股票名称"`
 	Date string `json:"日期" gorm:"column:date;type:varchar(32);not null;comment:交易日期"`
 
-	Open      float64 `json:"开盘价" gorm:"column:open;type:decimal(16,4);not null;comment:开盘价"`
-	Close     float64 `json:"收盘价" gorm:"column:close;type:decimal(16,4);not null;comment:收盘价"`
-	High      float64 `json:"最高价" gorm:"column:high;type:decimal(16,4);not null;comment:最高价"`
-	Low       float64 `json:"最低价" gorm:"column:low;type:decimal(16,4);not null;comment:最低价"`
-	Volume    float64 `json:"成交量" gorm:"column:volume;type:bigint;not null;comment:成交量"`
-	Turnover  float64 `json:"成交额" gorm:"column:turnover;type:decimal(20,4);not null;comment:成交额"`
-	ChangePct float64 `json:"涨跌幅" gorm:"column:change_pct;type:decimal(8,4);comment:涨跌幅"`
-
+	Open         float64 `json:"开盘价" gorm:"column:open;type:decimal(16,4);not null;comment:开盘价"`
+	Close        float64 `json:"收盘价" gorm:"column:close;type:decimal(16,4);not null;comment:收盘价"`
+	High         float64 `json:"最高价" gorm:"column:high;type:decimal(16,4);not null;comment:最高价"`
+	Low          float64 `json:"最低价" gorm:"column:low;type:decimal(16,4);not null;comment:最低价"`
+	Volume       float64 `json:"成交量" gorm:"column:volume;type:bigint;not null;comment:成交量"`
+	Turnover     float64 `json:"成交额" gorm:"column:turnover;type:decimal(20,4);not null;comment:成交额"`
+	ChangePct    float64 `json:"涨跌幅" gorm:"column:change_pct;type:decimal(8,4);comment:涨跌幅"`
 	Amplitude    float64 `json:"振幅" gorm:"column:amplitude;type:decimal(8,4);comment:振幅"`
 	ChangeAmt    float64 `json:"涨跌额" gorm:"column:change_amt;type:decimal(16,4);comment:涨跌额"`
 	TurnoverRate float64 `json:"换手率" gorm:"column:turnover_rate;type:decimal(8,4);comment:换手率"`
 
-	IndicatorAdvice string `json:"indicator_advice" gorm:"column:indicator_advice;type:varchar(32);comment:指标建议"`
-	BuyScore        int    `json:"buy_score" gorm:"column:buy_score;type:tinyint;comment:买入指数"`
-	SellScore       int    `json:"sell_score" gorm:"column:sell_score;type:tinyint;comment:卖出指数"`
+	IndicatorAdvice string `json:"指标建议" gorm:"column:indicator_advice;type:varchar(32);comment:指标建议"`
+	BuyScore        int    `json:"买入指数" gorm:"column:buy_score;type:tinyint;comment:买入指数"`
+	SellScore       int    `json:"卖出指数" gorm:"column:sell_score;type:tinyint;comment:卖出指数"`
 
-	StockIndicator *StockIndicator `json:"stock_indicator" gorm:"embedded"`
+	StockIndicator *StockIndicator `json:"指标" gorm:"embedded"`
 }
 
 func (Kline) TableName() string {
@@ -34,57 +34,39 @@ func (Kline) TableName() string {
 
 func (Kline) GetJsonFields() []string {
 	return []string{
-		"股票代码", "日期", "开盘价", "收盘价", "最高价", "最低价", "成交量", "成交额", "涨跌幅", "振幅", "涨跌额", "换手率", "指标建议", "买入指数", "卖出指数",
+		"股票代码", "股票名称", "日期",
+		"开盘价", "收盘价", "最高价", "最低价", "成交量", "成交额", "涨跌幅", "振幅", "涨跌额", "换手率",
+		"指标建议", "买入指数", "卖出指数",
 	}
 }
 
 func (k Kline) GetFieldValues() []any {
 	return []any{
-		k.Code, k.Date, k.Open, k.Close, k.High, k.Low, k.Volume, k.Turnover, k.ChangePct, k.Amplitude, k.ChangeAmt, k.TurnoverRate, k.IndicatorAdvice, k.BuyScore, k.SellScore,
+		k.Code, k.Name, k.Date,
+		k.Open, k.Close, k.High, k.Low, k.Volume, k.Turnover, k.ChangePct, k.Amplitude, k.ChangeAmt, k.TurnoverRate,
+		k.IndicatorAdvice, k.BuyScore, k.SellScore,
 	}
 }
 
 func (k Kline) GetFieldStringValues() []string {
-	vs := []float64{
-		k.Open, k.Close, k.High, k.Low, k.Volume, k.Turnover, k.ChangePct, k.Amplitude, k.ChangeAmt, k.TurnoverRate,
+	values := k.GetFieldValues()
+	strs := make([]string, len(values))
+
+	for i, v := range values {
+		switch val := v.(type) {
+		case string:
+			strs[i] = val
+		case int:
+			strs[i] = fmt.Sprintf("%d", val)
+		case float64:
+			strs[i] = strconv.FormatFloat(val, 'f', 3, 64)
+
+		default:
+			strs[i] = fmt.Sprintf("%v", val)
+		}
 	}
-
-	strs := make([]string, 0, 2+len(vs))
-	strs = append(strs, k.Code, k.Date)
-
-	for _, v := range vs {
-		str := strconv.FormatFloat(v, 'f', 3, 64)
-		strs = append(strs, str)
-	}
-
-	strs = append(strs, k.IndicatorAdvice)
-	strs = append(strs, fmt.Sprint(k.BuyScore))
-	strs = append(strs, fmt.Sprint(k.SellScore))
 
 	return strs
-}
-
-func (k *Kline) ParseStringArr2Kline(record []string) (err error) {
-
-	k.Code = record[0]
-	k.Date = record[1]
-
-	k.Open, err = strconv.ParseFloat(record[2], 64)
-	k.Close, err = strconv.ParseFloat(record[3], 64)
-	k.High, err = strconv.ParseFloat(record[4], 64)
-	k.Low, err = strconv.ParseFloat(record[5], 64)
-	k.Volume, err = strconv.ParseFloat(record[6], 64)
-	k.Turnover, err = strconv.ParseFloat(record[7], 64)
-	k.ChangePct, err = strconv.ParseFloat(record[8], 64)
-	k.Amplitude, err = strconv.ParseFloat(record[9], 64)
-	k.ChangeAmt, err = strconv.ParseFloat(record[10], 64)
-	k.TurnoverRate, err = strconv.ParseFloat(record[11], 64)
-
-	k.IndicatorAdvice = record[12]
-	k.BuyScore, err = strconv.Atoi(record[13])
-	k.SellScore, err = strconv.Atoi(record[14])
-
-	return
 }
 
 type StockIndicator struct {
@@ -182,14 +164,13 @@ func (s StockIndicator) GetFieldValues() []float64 {
 }
 
 func (s StockIndicator) GetFieldStringValues() []string {
-	vs := []float64{
-		s.Macd, s.Macds, s.Macdh, s.Kdjk, s.Kdjd, s.Kdjj, s.BollUb, s.Boll, s.BollLb, s.Trix, s.Trix20Sma, s.Tema, s.Cr, s.CrMa1, s.CrMa2, s.CrMa3, s.Rsi, s.Rsi6, s.Rsi12, s.Rsi24, s.Vr, s.Vr6Sma, s.Roc, s.Rocma, s.Rocema, s.Pdi, s.Mdi, s.Dx, s.Adx, s.Adxr, s.Wr6, s.Wr10, s.Wr14, s.Cci, s.Cci84, s.Tr, s.Atr, s.Dma, s.Dma10Sma, s.Obv, s.Sar, s.Psy, s.Psyma, s.Br, s.Ar, s.Emv, s.Emva, s.Bias, s.Bias12, s.Bias24, s.Mfi, s.Mfisma, s.Vwma, s.Mvwma, s.Ppo, s.Ppos, s.Ppoh, s.Wt1, s.Wt2, s.SupertrendUb, s.Supertrend, s.SupertrendLb, s.Dpo, s.Madpo, s.Vhf, s.Rvi, s.Rvis, s.Fi, s.Force2, s.Force13, s.EneUe, s.Ene, s.EneLe, s.Vol5, s.Vol10, s.Ma20, s.Ma200, s.StochrsiK, s.StochrsiD,
+	vs := s.GetFieldValues()
+
+	strs := make([]string, len(vs))
+	for i, v := range vs {
+		str := strconv.FormatFloat(v, 'f', 3, 64)
+		strs[i] = str
 	}
 
-	strs := make([]string, 0, len(vs))
-	for _, v := range vs {
-		str := strconv.FormatFloat(v, 'f', 3, 64)
-		strs = append(strs, str)
-	}
 	return strs
 }
