@@ -135,16 +135,16 @@ func FetchStockZhAHist(symbol string, period KlinePeriod, startDate string, endD
 }
 
 func FetchAllStockZhAHist(period KlinePeriod, startDate string, endDate string, adjust AdjustType) (kLinesTotal []internal.Kline, err error) {
-	stocks, err := FetchStocks()
+	codeNameMaps, err := getCodeNameMaps()
 	if err != nil {
 		return nil, err
 	}
 
 	sem := make(chan struct{}, maxConcurrency)
-	resultChan := make(chan []internal.Kline, len(stocks))
+	resultChan := make(chan []internal.Kline, len(codeNameMaps))
 	var wg sync.WaitGroup
 
-	for _, stock := range stocks {
+	for _, codeNameMap := range codeNameMaps {
 		wg.Add(1)
 		sem <- struct{}{}
 
@@ -162,7 +162,7 @@ func FetchAllStockZhAHist(period KlinePeriod, startDate string, endDate string, 
 			fmt.Printf("拉取股票 %s 的历史数据成功\n", symbol)
 
 			resultChan <- kLines
-		}(stock.Code, period, startDate, endDate, adjust)
+		}(codeNameMap.Code, period, startDate, endDate, adjust)
 	}
 
 	go func() {
