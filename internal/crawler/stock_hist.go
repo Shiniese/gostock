@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strconv"
 	"strings"
@@ -104,8 +105,7 @@ func FetchStockZhAHist(symbol string, period KlinePeriod, startDate string, endD
 
 	var stockZhAHist StockZhAHist
 	if err := json.Unmarshal(body, &stockZhAHist); err != nil {
-
-		fmt.Printf("反序列化失败: %v", err)
+		slog.Error("反序列化失败", "err", err)
 		return nil, err
 	}
 	stockName := stockZhAHist.Data.Name
@@ -156,10 +156,10 @@ func FetchAllStockZhAHist(period KlinePeriod, startDate string, endDate string, 
 
 			kLines, err := FetchStockZhAHist(symbol, period, startDate, endDate, adjust)
 			if err != nil {
-				fmt.Printf("拉取股票 %s 的历史数据失败: %s\n", symbol, err.Error())
+				slog.Error("拉取股票历史数据失败", "股票代码", symbol, "error", err)
 				return
 			}
-			fmt.Printf("拉取股票 %s 的历史数据成功\n", symbol)
+			slog.Info("拉取股票历史数据成功", "股票代码", symbol)
 
 			resultChan <- kLines
 		}(codeNameMap.Code, period, startDate, endDate, adjust)

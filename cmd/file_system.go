@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,7 +28,7 @@ func outputFile(klines []internal.Kline, outputFilepath string, format string) e
 			return fmt.Errorf("创建输出文件失败: %w", err)
 		}
 		defer writer.Close()
-		fmt.Printf("正在将结果写入文件: %s\n", outputFilepath)
+		slog.Info("正在将结果写入文件", "path", outputFilepath)
 	} else {
 		writer = os.Stdout
 	}
@@ -53,7 +54,7 @@ func inputFile(filePath string) (kLines []internal.Kline, err error) {
 	defer func() {
 		closeErr := file.Close()
 		if closeErr != nil {
-			fmt.Println("警告: 关闭文件失败: \n", closeErr)
+			slog.Warn("警告: 关闭文件失败", "error", closeErr)
 		}
 	}()
 

@@ -13,8 +13,9 @@ build/
 
 # gostock
 gostock
-test*
 build/
+test*
+code_name_map.csv
 
 # Coverage
 

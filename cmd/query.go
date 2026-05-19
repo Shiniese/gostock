@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"log/slog"
 	"regexp"
 	"time"
 
@@ -11,18 +12,18 @@ import (
 )
 
 var (
-	symbol	string
-	period	string
-	startDate	string
-	endDate	string
-	adjust	string
-	format	string
-	outputFilepath	string
+	symbol         string
+	period         string
+	startDate      string
+	endDate        string
+	adjust         string
+	format         string
+	outputFilepath string
 )
 
 var QueryCmd = &cobra.Command{
-	Use:	"query [股票代码]",
-	Short:	"沪深A股历史K线数据查询工具",
+	Use:   "query [股票代码]",
+	Short: "沪深A股历史K线数据查询工具",
 	Long: `通过股票代码查询沪深A股的历史K线数据，支持日/周/月周期、前复权/后复权/不复权，
 结果可输出为表格、JSON或CSV格式，支持导出到文件。
 
@@ -36,7 +37,7 @@ var QueryCmd = &cobra.Command{
   # 查询招商银行(600036)近1年周K数据，导出为CSV
   gostock query -s 600036 -p weekly -o csv -f ./zhaoshang_weekly.csv`,
 
-	Args:	cobra.ExactArgs(1),
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 
 		symbol = args[0]
@@ -51,7 +52,7 @@ var QueryCmd = &cobra.Command{
 		}
 
 		if len(klines) == 0 {
-			fmt.Println("查询结果为空，请检查参数是否正确")
+			slog.Info("查询结果为空，请检查参数是否正确")
 			return nil
 		}
 

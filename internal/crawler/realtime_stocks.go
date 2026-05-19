@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strconv"
 	"sync"
@@ -61,8 +62,7 @@ func FetchPageData(ctx context.Context, pageSize int, pageCurrent int) (*DataJso
 
 	var dataJson *DataJson
 	if err := json.Unmarshal(body, &dataJson); err != nil {
-
-		fmt.Printf("第%d页反序列化失败: %v", pageCurrent, err)
+		slog.Error("反序列化失败", "page", pageCurrent, "error", err)
 		return nil, err
 	}
 
@@ -92,7 +92,7 @@ func FetchStocks() ([]Stock, error) {
 	if err != nil {
 		return nil, fmt.Errorf("拉取第 1 页失败: %w", err)
 	}
-	fmt.Println("拉取第 1 页成功")
+	slog.Info("拉取第 1 页成功")
 
 	total := firstPage.Data.Total
 	if total <= 0 {
@@ -124,10 +124,10 @@ func FetchStocks() ([]Stock, error) {
 
 			pageData, err := FetchPageData(ctx, pageSize, p)
 			if err != nil {
-				fmt.Printf("拉取第 %d 页失败: %s\n", p, err.Error())
+				slog.Error("拉取失败", "page", p, "error", err)
 				return
 			}
-			fmt.Printf("拉取第 %d 页成功\n", p)
+			slog.Info("拉取成功", "page", p)
 
 			resultChan <- pageData.Data.Stocks
 		}(page)
