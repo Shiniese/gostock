@@ -135,16 +135,27 @@ func FetchStockZhAHist(symbol string, period KlinePeriod, startDate string, endD
 }
 
 func FetchAllStockZhAHist(period KlinePeriod, startDate string, endDate string, adjust AdjustType) (kLinesTotal []internal.Kline, err error) {
-	codeNameMaps, err := getCodeNameMaps()
+	allStockCodes, err := getAllStockCodes()
 	if err != nil {
 		return nil, err
 	}
+	slog.Info("所有股票代码", "数量", len(allStockCodes))
+
+	existKlineCodes := getExistKlineCodes()
+	slog.Info("已拉取的股票代码", "数量", len(existKlineCodes))
+
+	notExistKlineCodes := removeElements(allStockCodes, existKlineCodes)
+	slog.Info("待拉取的股票代码", "数量", len(notExistKlineCodes))
 
 	sem := make(chan struct{}, maxConcurrency)
-	resultChan := make(chan []internal.Kline, len(codeNameMaps))
+	resultChan := make(chan []internal.Kline, len(notExistKlineCodes))
 	var wg sync.WaitGroup
 
-	for _, codeNameMap := range codeNameMaps {
+	go func() {
+		saveKlines(resultChan)
+	}()
+
+	for _, code := range notExistKlineCodes {
 		wg.Add(1)
 		sem <- struct{}{}
 
@@ -162,17 +173,11 @@ func FetchAllStockZhAHist(period KlinePeriod, startDate string, endDate string, 
 			slog.Info("拉取股票历史数据成功", "股票代码", symbol)
 
 			resultChan <- kLines
-		}(codeNameMap.Code, period, startDate, endDate, adjust)
+		}(code, period, startDate, endDate, adjust)
 	}
 
-	go func() {
-		wg.Wait()
-		close(resultChan)
-	}()
-
-	for kLines := range resultChan {
-		kLinesTotal = append(kLinesTotal, kLines...)
-	}
+	wg.Wait()
+	close(resultChan)
 
 	return
 }

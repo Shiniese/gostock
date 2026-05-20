@@ -1,7 +1,9 @@
 package crawler
 
 import (
+	"encoding/csv"
 	"fmt"
+	"gostock/internal"
 	"log/slog"
 	"os"
 
@@ -10,6 +12,7 @@ import (
 
 const (
 	CodeNameMapFile = "code_name_map.csv"
+	KlinesFile      = "klines.csv"
 )
 
 type CodeNameMap struct {
@@ -58,6 +61,19 @@ func getCodeNameMaps() ([]*CodeNameMap, error) {
 	return codeNameMaps, nil
 }
 
+func getAllStockCodes() ([]string, error) {
+	codeNameMaps, err := getCodeNameMaps()
+	if err != nil {
+		return nil, err
+	}
+
+	codes := make([]string, len(codeNameMaps))
+	for i, codeNameMap := range codeNameMaps {
+		codes[i] = codeNameMap.Code
+	}
+	return codes, nil
+}
+
 func saveCodeNameMap(CodeNameMaps []*CodeNameMap) error {
 	if len(CodeNameMaps) == 0 {
 		return nil
@@ -70,4 +86,84 @@ func saveCodeNameMap(CodeNameMaps []*CodeNameMap) error {
 	defer clientsFile.Close()
 
 	return gocsv.MarshalFile(&CodeNameMaps, clientsFile)
+}
+
+func saveKlines(klinesChan <-chan []internal.Kline) error {
+	gocsv.TagName = "json"
+
+	stat, err := os.Stat(KlinesFile)
+	needWriteHeader := os.IsNotExist(err)
+	if err == nil {
+		needWriteHeader = stat.Size() == 0
+	}
+
+	file, err := os.OpenFile(KlinesFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	writer := csv.NewWriter(file)
+	defer writer.Flush()
+
+	if needWriteHeader {
+		gocsv.MarshalCSV([]internal.Kline{}, writer)
+	}
+
+	for kLines := range klinesChan {
+		if len(kLines) == 0 {
+			continue
+		}
+		if err := gocsv.MarshalCSVWithoutHeaders(kLines, writer); err != nil {
+			return err
+		}
+		slog.Info("保存K线数据成功", "code", kLines[0].Code)
+	}
+	return nil
+}
+
+func getExistKlineCodes() []string {
+	gocsv.TagName = "json"
+
+	file, err := os.Open(KlinesFile)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+
+	rows, err := gocsv.CSVToMaps(file)
+	if err != nil {
+		return nil
+	}
+
+	targetColumn := "股票代码"
+	uniqueValues := make(map[string]struct{})
+	for _, row := range rows {
+		val, ok := row[targetColumn]
+		if ok && val != "" {
+			uniqueValues[val] = struct{}{}
+		}
+	}
+
+	result := make([]string, 0, len(uniqueValues))
+	for v := range uniqueValues {
+		result = append(result, v)
+	}
+	return result
+}
+
+func removeElements(source []string, removeList []string) []string {
+	removeSet := make(map[string]struct{}, len(removeList))
+	for _, item := range removeList {
+		removeSet[item] = struct{}{}
+	}
+
+	result := make([]string, 0, len(source))
+	for _, item := range source {
+		if _, exists := removeSet[item]; !exists {
+			result = append(result, item)
+		}
+	}
+
+	return result
 }
