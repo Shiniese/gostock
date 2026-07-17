@@ -1,0 +1,15 @@
+[package]
+name = "rustock"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+kand = "0.2.2"
+reqwest = { version = "0.11", features = ["json", "native-tls"] }
+tokio = { version = "1.0", features = ["full"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rand = "0.8"
+thiserror = "1.0"
+tracing = "0.1"
+serde_with = "3.21.0"
