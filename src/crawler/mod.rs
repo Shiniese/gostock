@@ -1,3 +1,3 @@
 pub mod fetcher;
 mod base;
-mod model;
+pub mod model;

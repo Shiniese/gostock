@@ -1,5 +1,5 @@
 use kand::ohlcv::{
-    atr, bbands, cci, ema, macd, mfi, roc, rsi, sma, stoch, tema, trange, trix, willr,
+    atr, bbands, cci, ema, macd, mfi, roc, rsi, sma, tema, trange, trix, willr,
 };
 
 use super::helper::*;
@@ -50,26 +50,35 @@ pub fn macd_em(closes: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
 
 pub fn stoch(highs: &[f64], lows: &[f64], closes: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let len = highs.len();
-    let mut fast_k = vec![f64::NAN; len]; // 新增 fast_k 缓冲区
-    let mut kdjk = vec![f64::NAN; len]; // Slow K
-    let mut kdjd = vec![f64::NAN; len]; // D
+    let k_period = 9usize;
+    let slow_period = 5usize;
+    let d_period = 5usize;
 
-    // 修正参数列表：移除多余的 5, 1，传入 fast_k, kdjk, kdjd
-    let _ = stoch::stoch(
-        highs,
-        lows,
-        closes,
-        9, // param_k_period
-        5, // param_k_slow_period
-        5, // param_d_period (注意：原代码这里是1，通常D周期也是3或5，请根据需求确认，这里保持原意可能需调整)
-        &mut fast_k,
-        &mut kdjk,
-        &mut kdjd,
-    );
+    // Fast %K
+    let mut fast_k = vec![f64::NAN; len];
+    for i in (k_period - 1)..len {
+        let mut highest_high = highs[i];
+        let mut lowest_low = lows[i];
+        for j in 0..k_period {
+            let idx = i - j;
+            highest_high = highest_high.max(highs[idx]);
+            lowest_low = lowest_low.min(lows[idx]);
+        }
+        let range = highest_high - lowest_low;
+        fast_k[i] = if range > 0.0 {
+            100.0 * (closes[i] - lowest_low) / range
+        } else {
+            50.0
+        };
+    }
+
+    // Slow %K = SMA(Fast %K), %D = SMA(Slow %K)
+    // Use a NaN-safe SMA: a window only yields a value once all its inputs are valid.
+    let mut kdjk = sma_nan_safe(&fast_k, slow_period);
+    let mut kdjd = sma_nan_safe(&kdjk, d_period);
 
     let mut kdjj = vec![0.0; len];
     for i in 0..len {
-        // J = 3*K - 2*D
         kdjj[i] = 3.0 * kdjk[i] - 2.0 * kdjd[i];
     }
 
@@ -78,6 +87,33 @@ pub fn stoch(highs: &[f64], lows: &[f64], closes: &[f64]) -> (Vec<f64>, Vec<f64>
     clean_nan(&mut kdjj);
 
     (kdjk, kdjd, kdjj)
+}
+
+/// Simple moving average that tolerates leading NaN values: an output index is
+/// only computed when every value in its window is finite. Avoids the NaN
+/// propagation that kand's `sma` exhibits when fed an array with leading NaNs.
+fn sma_nan_safe(input: &[f64], period: usize) -> Vec<f64> {
+    let len = input.len();
+    let mut out = vec![f64::NAN; len];
+    if period == 0 || len < period {
+        return out;
+    }
+    for i in (period - 1)..len {
+        let mut sum = 0.0;
+        let mut ok = true;
+        for j in 0..period {
+            let v = input[i - j];
+            if !v.is_finite() {
+                ok = false;
+                break;
+            }
+            sum += v;
+        }
+        if ok {
+            out[i] = sum / period as f64;
+        }
+    }
+    out
 }
 
 pub fn boll(closes: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {

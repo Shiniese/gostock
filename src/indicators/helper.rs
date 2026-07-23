@@ -138,7 +138,7 @@ pub fn rolling_min(arr: &[f64], period: usize) -> Vec<f64> {
     }
     for i in (period - 1)..len {
         let mut min = f64::INFINITY;
-        for j in (i - period + 1)..=i {
+        for j in (i + 1 - period)..=i {
             if arr[j] < min {
                 min = arr[j];
             }
@@ -157,7 +157,7 @@ pub fn rolling_max(arr: &[f64], period: usize) -> Vec<f64> {
     }
     for i in (period - 1)..len {
         let mut max = f64::NEG_INFINITY;
-        for j in (i - period + 1)..=i {
+        for j in (i + 1 - period)..=i {
             if arr[j] > max {
                 max = arr[j];
             }
