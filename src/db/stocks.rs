@@ -21,7 +21,7 @@ impl<'a> StocksDao<'a> {
     pub fn upsert(&self, stock: &StockRow) -> anyhow::Result<()> {
         self.conn.execute(
             "INSERT OR REPLACE INTO stocks (code, name, market, list_date, last_quote, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, CURRENT_TIMESTAMP)",
+             VALUES (?1, ?2, ?3, ?4, ?5, datetime('now', 'localtime'))",
             params![
                 stock.code,
                 stock.name,
@@ -39,7 +39,7 @@ impl<'a> StocksDao<'a> {
         {
             let mut stmt = tx.prepare(
                 "INSERT OR REPLACE INTO stocks (code, name, market, list_date, last_quote, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, CURRENT_TIMESTAMP)"
+                 VALUES (?1, ?2, ?3, ?4, ?5, datetime('now', 'localtime'))"
             )?;
             
             for stock in stocks {
@@ -190,6 +190,44 @@ mod tests {
         assert_eq!(codes, vec!["000001".to_string(), "000002".to_string(), "600000".to_string()]);
     }
     
+    #[test]
+    fn upsert_records_local_time() {
+        let db = setup_db();
+        let dao = StocksDao::new(&db.conn);
+
+        let stock = sample_stock("000001", "平安银行", 0);
+        dao.upsert(&stock).unwrap();
+
+        let now = chrono::Local::now();
+        let local_date = now.format("%Y-%m-%d").to_string();
+        let local_hour = now.format("%H").to_string();
+
+        let updated_at: String = db
+            .conn
+            .query_row(
+                "SELECT updated_at FROM stocks WHERE code = '000001'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        assert!(
+            updated_at.starts_with(&local_date),
+            "expected updated_at '{}' to start with local date '{}'",
+            updated_at,
+            local_date
+        );
+
+        let stored_hour = &updated_at[11..13];
+        let diff = (stored_hour.parse::<i32>().unwrap() - local_hour.parse::<i32>().unwrap()).abs();
+        assert!(
+            diff <= 1,
+            "stored hour '{}' differs too much from local hour '{}'",
+            stored_hour,
+            local_hour
+        );
+    }
+
     #[test]
     fn bulk_upsert_updates_existing_stocks() {
         let db = setup_db();

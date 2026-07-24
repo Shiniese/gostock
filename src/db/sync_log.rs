@@ -21,7 +21,7 @@ impl<'a> SyncLogDao<'a> {
     pub fn insert(&self, entry: &SyncLogEntry) -> anyhow::Result<()> {
         self.conn.execute(
             "INSERT INTO sync_log (command, target, status, count, started_at, finished_at, message)
-             VALUES (?1, ?2, ?3, ?4, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?5)",
+             VALUES (?1, ?2, ?3, ?4, datetime('now', 'localtime'), datetime('now', 'localtime'), ?5)",
             params![entry.command, entry.target, entry.status, entry.count, entry.message],
         )?;
         Ok(())
@@ -75,5 +75,50 @@ mod tests {
         assert_eq!(recent[0].target, "000001");
         assert_eq!(recent[0].status, "success");
         assert_eq!(recent[0].count, 100);
+    }
+
+    #[test]
+    fn insert_records_local_time() {
+        let db = Database::open_in_memory().unwrap();
+        db.init_schema().unwrap();
+        let dao = SyncLogDao::new(&db.conn);
+
+        let entry = SyncLogEntry {
+            command: "update".to_string(),
+            target: "000001".to_string(),
+            status: "success".to_string(),
+            count: 100,
+            message: "OK".to_string(),
+        };
+        dao.insert(&entry).unwrap();
+
+        let now = chrono::Local::now();
+        let local_date = now.format("%Y-%m-%d").to_string();
+        let local_hour = now.format("%H").to_string();
+
+        let started_at: String = db
+            .conn
+            .query_row(
+                "SELECT started_at FROM sync_log WHERE command = 'update'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        assert!(
+            started_at.starts_with(&local_date),
+            "expected started_at '{}' to start with local date '{}'",
+            started_at,
+            local_date
+        );
+
+        let stored_hour = &started_at[11..13];
+        let diff = (stored_hour.parse::<i32>().unwrap() - local_hour.parse::<i32>().unwrap()).abs();
+        assert!(
+            diff <= 1,
+            "stored hour '{}' differs too much from local hour '{}'",
+            stored_hour,
+            local_hour
+        );
     }
 }

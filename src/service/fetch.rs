@@ -1,6 +1,6 @@
 use crate::crawler::fetcher::{self, AdjustType, KlinePeriod};
 use crate::crawler::model::Kline as CrawlerKline;
-use crate::db::kline::{KlineRow, KlineDao, Period};
+use crate::db::kline::{KlineDao, KlineRow, Period};
 use crate::db::stocks::{StockRow, StocksDao};
 use crate::db::sync_log::SyncLogDao;
 use crate::db::sync_log::SyncLogEntry;
@@ -58,6 +58,14 @@ pub fn today_yyyymmdd() -> String {
     chrono::Local::now().format("%Y%m%d").to_string()
 }
 
+/// Default start date for stocks with no existing data (~3 years ago, YYYY-MM-DD).
+pub fn default_start_date() -> String {
+    chrono::Local::now()
+        .checked_sub_signed(chrono::Duration::days(1095))
+        .map(|d| d.format("%Y-%m-%d").to_string())
+        .unwrap_or_else(|| "2020-01-01".to_string())
+}
+
 /// Map CLI Period to crawler KlinePeriod
 pub fn period_to_crawler(period: &Period) -> KlinePeriod {
     match period {
@@ -105,9 +113,9 @@ pub async fn fetch_and_store_klines(
         match kline_dao.get_latest_date(code, period)? {
             Some(latest) => {
                 // Start from the day after the latest
-                next_day(&latest).unwrap_or_else(|| "19900101".to_string())
+                next_day(&latest).unwrap_or_else(default_start_date)
             }
-            None => "19900101".to_string(),
+            None => default_start_date(),
         }
     };
 
@@ -173,8 +181,8 @@ pub async fn fetch_and_store_batch(
                 KlinePeriod::Weekly => &crate::cli::args::Period::Weekly,
                 KlinePeriod::Monthly => &crate::cli::args::Period::Monthly,
             }))? {
-                Some(latest) => next_day(&latest).unwrap_or_else(|| "19900101".to_string()),
-                None => "19900101".to_string(),
+                Some(latest) => next_day(&latest).unwrap_or_else(default_start_date),
+                None => default_start_date(),
             }
         };
         let end_date = today_yyyymmdd();
@@ -484,4 +492,30 @@ mod tests {
         assert!(!is_tradable_a_share("700001"));
         assert!(!is_tradable_a_share("123456"));
     }
+
+    #[test]
+    fn default_start_date_is_recent() {
+        let start = default_start_date();
+        assert!(
+            start.as_str() >= "2020-01-01",
+            "default start '{}' should not be before 2020",
+            start
+        );
+        let today = today_yyyymmdd();
+        assert!(
+            start.replace('-', "").as_str() < today.as_str(),
+            "default start '{}' should be before today '{}'",
+            start,
+            today
+        );
+        let start_year: i32 = start[..4].parse().unwrap();
+        let this_year: i32 = today[..4].parse().unwrap();
+        assert!(
+            this_year - start_year <= 4,
+            "start year {} too far from current year {}",
+            start_year,
+            this_year
+        );
+    }
+
 }

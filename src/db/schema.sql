@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS stocks (
     market INTEGER NOT NULL, -- 0=深市, 1=沪市
     list_date TEXT,
     last_quote TEXT,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
 -- Daily K-line
@@ -331,8 +331,8 @@ CREATE TABLE IF NOT EXISTS strategies (
     name TEXT PRIMARY KEY,
     filters TEXT NOT NULL,
     description TEXT,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
 -- Sync logs
@@ -342,7 +342,7 @@ CREATE TABLE IF NOT EXISTS sync_log (
     target TEXT NOT NULL,
     status TEXT NOT NULL, -- success/failed/partial
     count INTEGER NOT NULL DEFAULT 0,
-    started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    started_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     finished_at TEXT,
     message TEXT
 );

@@ -10,7 +10,7 @@ rustock 是一个 Rust 二进制命令行工具，用于**增量抓取**东方�
 ## 常用命令
 - 构建：`cargo build`
 - 运行完整 CLI：`cargo run -- --db ./rustock.db <子命令> ...`
-- 测试：`cargo test` —— **代码库已有测试（约 60 个，覆盖 db / service / 计算 / 选股 / 策略 / 全量更新）**，修改后务必跑通。
+- 测试：`cargo test` —— **代码库已有测试（约 66 个，覆盖 db / service / 计算 / 选股 / 策略 / 全量更新 / PRAGMA / 并行计算）**，修改后务必跑通。
 - 校验：`cargo check`
 
 ## 架构（三层 + 复用层）
@@ -20,7 +20,7 @@ cli/      →  service/  →  db/    （自底向上）
 ```
 - `src/main.rs`：入口，`#[tokio::main] async fn main() -> anyhow::Result<()> { cli::run().await }`。
 - `src/cli/`：命令行层
-  - `args.rs`：clap 定义，包含 `Cli`、`Commands`（`InitDb`/`Update`/`Calc`/`Screen`/`Export`/`Strategy`）、`StrategyCommands`（`Save`/`Load`/`List`/`Delete`/`Run`），以及 `Period`/`AdjustType`/`OutputFormat` 枚举。`Update` 子命令支持 `--codes`/`--all`/`--market`（三者互斥）。
+  - `args.rs`：clap 定义，包含 `Cli`、`Commands`（`InitDb`/`Update`/`Calc`/`Screen`/`Export`/`Strategy`）、`StrategyCommands`（`Save`/`Load`/`List`/`Delete`/`Run`），以及 `Period`/`AdjustType`/`OutputFormat` 枚举。
   - `mod.rs`：`run()` 解析参数并分发到各 handler。
   - `handlers/`：`init_db.rs`、`update.rs`、`calc.rs`、`screen.rs`、`export.rs`、`strategy/{save,load,list,delete,run}.rs`。handler 只做参数解析/IO/输出，业务逻辑放在 service。
 - `src/service/`：业务逻辑层
@@ -30,7 +30,7 @@ cli/      →  service/  →  db/    （自底向上）
   - `export.rs`：`build_export_rows` + `write_csv`/`write_json`。
 - `src/db/`：存储层（SQLite，单文件，默认 `./rustock.db`，使用 `rusqlite` 的 `bundled` 特性）
   - `schema.sql`：全部 9 张表 DDL（`stocks`、`kline_daily/weekly/monthly`、`indicators_daily/weekly/monthly`、`strategies`、`sync_log`）。
-  - `mod.rs`：`Database`（`open`/`open_in_memory`/`init_schema`），并 `pub mod` 各 DAO。
+  - `mod.rs`：`Database`（`open`/`open_in_memory`/`init_schema`），并 `pub mod` 各 DAO。`open` 自动设置 PRAGMA（WAL、auto_vacuum=INCREMENTAL、cache_size=-20000、synchronous=NORMAL、temp_store=MEMORY）。
   - `kline.rs`：`KlineRow`、`KlineDao`、`Period{ Daily, Weekly, Monthly }`（`table_name()`）。
   - `indicators.rs`：`IndicatorRow`（84 字段，字段顺序与 `schema.sql` 严格一致）、`IndicatorsDao`（`bulk_upsert`/`count`/`get_row`/`get_latest_with_prev`/`distinct_codes`）、`read_indicator_row`（位置式读取，NULL→0.0）。
   - `stocks.rs`、`sync_log.rs`、`strategies.rs`：对应 DAO。
@@ -49,6 +49,9 @@ cli/      →  service/  →  db/    （自底向上）
 - **`update` 增量防呆**：已是最新时，下一次更新的起始日 = 最新日期+1 会超过今日，导致对东方财富的请求区间倒置而报错。已在 `fetch_and_store_batch` 中加 `start_yyyymmdd > end_date` 提前返回（视为“已最新”，计入 success），重跑 `update --all` 不会再报 failed。
 - **`tracing` 未初始化**：依赖了 `tracing` 但没有初始化 subscriber，目前直接 `println!` 输出，日志不会按 tracing 规则生效。
 - **测试 fixtures**：`indicators`/`db` 的测试大量使用 `Database::open_in_memory()` + `init_schema()`，不依赖网络；只有真实 `update` 才联网。新增数据库相关测试优先用内存库。
+- **`calc` 已并行化**：`cli/handlers/calc.rs` 使用 `tokio::spawn` + `Semaphore` 并发计算，`compute_indicators` 在 `spawn_blocking` 中执行，通过 `cli.concurrency`（默认 10）控制并发度。每支股票在独立 SQLite 连接中读取 klines，结果在主连接串行写入。
+- **SQLite PRAGMA**：`Database::open` 自动设置 WAL 模式、auto_vacuum=INCREMENTAL、cache_size=-20000、synchronous=NORMAL、temp_store=MEMORY。
+- **时间戳统一为本地时间**：`stocks.updated_at`、`sync_log.started_at/finished_at`、`strategies.created_at/updated_at` 均使用 `datetime('now', 'localtime')` 而非 `CURRENT_TIMESTAMP`（UTC）。
 
 ## 新增功能的标准流程（TDD）
 1. 在 `cli/args.rs` 增加子命令/参数（如需）。

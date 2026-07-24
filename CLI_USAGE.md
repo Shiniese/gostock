@@ -61,7 +61,7 @@ rustock update --market --period monthly --adjust none
 ---
 
 ### 3. 计算技术指标：`calc`
-**功能**：基于本地已有的 K 线数据计算 RSI、MACD、KDJ、BOLL、CCI、MA、量比等常用技术指标。
+**功能**：基于本地已有的 K 线数据并行计算 RSI、MACD、KDJ、BOLL、CCI、MA、量比等常用技术指标。利用 `tokio` 异步并行，通过 `--concurrency` 控制并发度，充分利用多核 CPU 加速。
 #### 参数说明：
 | 参数 | 说明 | 互斥说明 |
 |------|------|----------|
@@ -202,3 +202,14 @@ rustock strategy run low_rsi --limit 20 --output table
 5. 常用条件保存为策略：`rustock strategy save macd_golden --macd-golden-cross --change-pct-above 2`
 6. 后续直接运行策略选股：`rustock strategy run macd_golden`
 7. 需要分析时导出数据：`rustock export --codes 600519 --include-indicators --output 600519.csv`
+
+---
+
+## 四、数据库配置说明
+
+| 配置 | 说明 |
+|------|------|
+| **WAL 模式** | `journal_mode = WAL`，写入性能更优，读写可并发 |
+| **INCREMENTAL VACUUM** | `auto_vacuum = INCREMENTAL`，允许逐步回收空间 |
+| **缓存** | `cache_size = -20000`（20MB），`temp_store = MEMORY` |
+| **时间戳** | 所有时间字段使用运行环境的本地时间，非 UTC |

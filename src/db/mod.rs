@@ -14,11 +14,23 @@ pub struct Database {
 impl Database {
     pub fn open(path: &str) -> anyhow::Result<Self> {
         let conn = Connection::open(path)?;
+        conn.execute_batch(
+            "PRAGMA auto_vacuum = INCREMENTAL;
+             PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA cache_size = -20000;
+             PRAGMA temp_store = MEMORY;"
+        )?;
         Ok(Self { conn })
     }
 
     pub fn open_in_memory() -> anyhow::Result<Self> {
         let conn = Connection::open_in_memory()?;
+        conn.execute_batch(
+            "PRAGMA synchronous = NORMAL;
+             PRAGMA cache_size = -20000;
+             PRAGMA temp_store = MEMORY;"
+        )?;
         Ok(Self { conn })
     }
 
@@ -74,5 +86,42 @@ mod tests {
         // Should not error on second call
         db.init_schema().unwrap();
         assert!(db.table_exists("stocks").unwrap());
+    }
+
+    #[test]
+    fn pragmas_set_correctly() {
+        // Use a temp file so WAL mode is persisted
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("rustock_test_pragmas_{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+
+        let db = Database::open(path.to_str().unwrap()).unwrap();
+        db.init_schema().unwrap();
+
+        let journal_mode: String = db
+            .conn
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(journal_mode.to_lowercase(), "wal");
+
+        let synchronous: i32 = db
+            .conn
+            .query_row("PRAGMA synchronous", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(synchronous, 1); // NORMAL = 1
+
+        let cache_size: i32 = db
+            .conn
+            .query_row("PRAGMA cache_size", [], |row| row.get(0))
+            .unwrap();
+        assert!(cache_size < 0, "cache_size should be negative (KB units)");
+
+        let auto_vacuum: i32 = db
+            .conn
+            .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(auto_vacuum, 2); // INCREMENTAL = 2
+
+        let _ = std::fs::remove_file(&path);
     }
 }

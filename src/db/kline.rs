@@ -16,6 +16,7 @@ pub struct KlineRow {
     pub turnover_rate: f64,
 }
 
+#[derive(Debug, Clone)]
 pub enum Period {
     Daily,
     Weekly,
@@ -23,7 +24,7 @@ pub enum Period {
 }
 
 impl Period {
-    fn table_name(&self) -> &'static str {
+    pub(crate) fn table_name(&self) -> &'static str {
         match self {
             Period::Daily => "kline_daily",
             Period::Weekly => "kline_weekly",
