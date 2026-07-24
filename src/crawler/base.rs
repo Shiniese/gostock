@@ -3,10 +3,9 @@ use reqwest::{Client, RequestBuilder, StatusCode};
 use std::{cmp::min, time::Duration};
 use thiserror::Error;
 
-// 常量配置（和Go版本一致）
-const DEFAULT_MAX_RETRIES: u32 = 10;
-const DEFAULT_INITIAL_WAIT: Duration = Duration::from_secs(1);
-const DEFAULT_MAX_WAIT: Duration = Duration::from_secs(60);
+const DEFAULT_MAX_RETRIES: u32 = 2;
+const DEFAULT_INITIAL_WAIT: Duration = Duration::from_millis(200);
+const DEFAULT_MAX_WAIT: Duration = Duration::from_secs(2);
 
 // 自定义错误类型
 #[derive(Error, Debug)]

@@ -32,6 +32,30 @@ impl<'a> StocksDao<'a> {
         )?;
         Ok(())
     }
+    
+    pub fn bulk_upsert(&self, stocks: &[StockRow]) -> anyhow::Result<usize> {
+        let tx = self.conn.unchecked_transaction()?;
+        
+        {
+            let mut stmt = tx.prepare(
+                "INSERT OR REPLACE INTO stocks (code, name, market, list_date, last_quote, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, CURRENT_TIMESTAMP)"
+            )?;
+            
+            for stock in stocks {
+                stmt.execute(params![
+                    stock.code,
+                    stock.name,
+                    stock.market,
+                    stock.list_date,
+                    stock.last_quote,
+                ])?;
+            }
+        }
+        
+        tx.commit()?;
+        Ok(stocks.len())
+    }
 
     pub fn get(&self, code: &str) -> anyhow::Result<Option<StockRow>> {
         let result = self.conn.query_row(
@@ -145,5 +169,46 @@ mod tests {
         let db = setup_db();
         let dao = StocksDao::new(&db.conn);
         assert!(dao.get("999999").unwrap().is_none());
+    }
+    
+    #[test]
+    fn bulk_upsert_inserts_multiple_stocks() {
+        let db = setup_db();
+        let dao = StocksDao::new(&db.conn);
+        
+        let stocks = vec![
+            sample_stock("000001", "平安银行", 0),
+            sample_stock("600000", "浦发银行", 1),
+            sample_stock("000002", "万科A", 0),
+        ];
+        
+        let count = dao.bulk_upsert(&stocks).unwrap();
+        assert_eq!(count, 3);
+        assert_eq!(dao.count().unwrap(), 3);
+        
+        let codes = dao.list_all_codes().unwrap();
+        assert_eq!(codes, vec!["000001".to_string(), "000002".to_string(), "600000".to_string()]);
+    }
+    
+    #[test]
+    fn bulk_upsert_updates_existing_stocks() {
+        let db = setup_db();
+        let dao = StocksDao::new(&db.conn);
+        
+        // Insert initial data
+        dao.upsert(&sample_stock("000001", "旧名称", 0)).unwrap();
+        
+        // Bulk upsert with updated name
+        let stocks = vec![
+            sample_stock("000001", "新名称", 0),
+            sample_stock("600000", "浦发银行", 1),
+        ];
+        
+        let count = dao.bulk_upsert(&stocks).unwrap();
+        assert_eq!(count, 2);
+        assert_eq!(dao.count().unwrap(), 2);
+        
+        let stock = dao.get("000001").unwrap().unwrap();
+        assert_eq!(stock.name, "新名称");
     }
 }

@@ -56,9 +56,13 @@ pub enum Commands {
         #[arg(long, name = "CODE1,CODE2...")]
         codes: Option<String>,
 
-        /// Update ALL stocks in the database
+        /// Update ALL stocks in the database (already have K-line data)
         #[arg(long)]
         all: bool,
+
+        /// Fetch and update ENTIRE A-share market (upserts stock list first)
+        #[arg(long)]
+        market: bool,
 
         /// K-line period
         #[arg(long, value_enum, default_value = "daily")]

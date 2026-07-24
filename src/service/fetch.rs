@@ -1,13 +1,12 @@
 use crate::crawler::fetcher::{self, AdjustType, KlinePeriod};
 use crate::crawler::model::Kline as CrawlerKline;
 use crate::db::kline::{KlineRow, KlineDao, Period};
+use crate::db::stocks::{StockRow, StocksDao};
 use crate::db::sync_log::SyncLogDao;
 use crate::db::sync_log::SyncLogEntry;
 use crate::db::Database;
 use chrono::NaiveDate;
 use reqwest::Client;
-use std::sync::Arc;
-use tokio::sync::Semaphore;
 
 /// Convert a crawler Kline to a DB KlineRow
 pub fn crawler_kline_to_row(kline: &CrawlerKline, code: &str) -> KlineRow {
@@ -248,6 +247,91 @@ pub fn log_sync(db: &Database, entry: &SyncLogEntry) -> anyhow::Result<()> {
     dao.insert(entry)
 }
 
+/// Fetch the full A-share market stock list, upsert into stocks table,
+/// and return all stock codes.
+pub async fn sync_stock_list(db: &Database, client: &Client) -> anyhow::Result<Vec<String>> {
+    let stocks = fetcher::fetch_all_market_quotes(client).await?;
+
+    let now = chrono::Local::now().format("%Y%m%d").to_string();
+
+    let rows: Vec<StockRow> = stocks
+        .iter()
+        .filter(|s| is_tradable_a_share(&s.code))
+        .map(|s| {
+            let market = if s.code.starts_with('6') { 1 } else { 0 };
+            let list_date = f64_to_date_string(s.listing_date);
+            StockRow {
+                code: s.code.clone(),
+                name: s.name.clone(),
+                market,
+                list_date,
+                last_quote: Some(now.clone()),
+            }
+        })
+        .collect();
+
+    if rows.is_empty() {
+        eprintln!("Warning: No tradable stocks from market API (network issue?). Using existing DB stocks.");
+        let dao = StocksDao::new(&db.conn);
+        return dao.list_all_codes();
+    }
+
+    let dao = StocksDao::new(&db.conn);
+    dao.bulk_upsert(&rows)?;
+
+    let codes = dao.list_all_codes()?;
+    println!(
+        "Fetched {} stocks from market, {} total in database",
+        rows.len(),
+        codes.len()
+    );
+
+    Ok(codes)
+}
+
+fn f64_to_date_string(val: Option<f64>) -> Option<String> {
+    val.map(|v| {
+        let int_val = v as i64;
+        format!(
+            "{:04}-{:02}-{:02}",
+            int_val / 10000,
+            (int_val % 10000) / 100,
+            int_val % 100
+        )
+    })
+}
+
+/// Filter stock codes to only include tradable A-shares that ordinary investors can buy.
+/// Includes: 沪市主板(600/601/603/605), 深市主板含中小板(000/001/002),
+/// 创业板(300/301), 科创板(688), 北交所(830-874).
+/// Excludes: B股(900/200), 老三板(400/420), 板块指数(BK), 及其他非个股代码.
+fn is_tradable_a_share(code: &str) -> bool {
+    if code.len() != 6 {
+        return false;
+    }
+    let first = &code[..1];
+    let prefix = &code[..3];
+    // Non-numeric first char (e.g. BKxxxx)
+    if !first.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    match prefix {
+        // 沪市主板
+        "600" | "601" | "603" | "605" => true,
+        // 深市主板（含中小板）
+        "000" | "001" | "002" => true,
+        // 创业板
+        "300" | "301" => true,
+        // 科创板
+        "688" => true,
+        // 北交所
+        "830" | "831" | "832" | "833" | "834" | "835"
+        | "836" | "837" | "838" | "839"
+        | "870" | "871" | "872" | "873" | "874" => true,
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,5 +425,63 @@ mod tests {
             period_to_crawler(&Period::Monthly),
             KlinePeriod::Monthly
         ));
+    }
+
+    #[test]
+    fn is_tradable_sh_main_board() {
+        assert!(is_tradable_a_share("600000"));
+        assert!(is_tradable_a_share("601857"));
+        assert!(is_tradable_a_share("603259"));
+        assert!(is_tradable_a_share("605117"));
+    }
+
+    #[test]
+    fn is_tradable_sz_main_board() {
+        assert!(is_tradable_a_share("000001"));
+        assert!(is_tradable_a_share("001234"));
+        assert!(is_tradable_a_share("002475"));
+    }
+
+    #[test]
+    fn is_tradable_growth_and_star() {
+        assert!(is_tradable_a_share("300750"));
+        assert!(is_tradable_a_share("301234"));
+        assert!(is_tradable_a_share("688981"));
+    }
+
+    #[test]
+    fn is_tradable_bse() {
+        assert!(is_tradable_a_share("830123"));
+        assert!(is_tradable_a_share("839456"));
+        assert!(is_tradable_a_share("874123"));
+    }
+
+    #[test]
+    fn is_not_tradable_b_share() {
+        assert!(!is_tradable_a_share("900901"));
+        assert!(!is_tradable_a_share("200002"));
+    }
+
+    #[test]
+    fn is_not_tradable_three_board() {
+        assert!(!is_tradable_a_share("400001"));
+        assert!(!is_tradable_a_share("420016"));
+    }
+
+    #[test]
+    fn is_not_tradable_bk_index() {
+        assert!(!is_tradable_a_share("BK0477"));
+    }
+
+    #[test]
+    fn is_not_tradable_short_code() {
+        assert!(!is_tradable_a_share("00001"));
+        assert!(!is_tradable_a_share("60000"));
+    }
+
+    #[test]
+    fn is_not_tradable_other_prefix() {
+        assert!(!is_tradable_a_share("700001"));
+        assert!(!is_tradable_a_share("123456"));
     }
 }

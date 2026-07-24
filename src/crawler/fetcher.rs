@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Semaphore;
 
-const CLIENT_TIMEOUT: Duration = Duration::from_secs(10);
-const PAGE_SIZE: i32 = 50;
+const CLIENT_TIMEOUT: Duration = Duration::from_secs(5);
+const PAGE_SIZE: i32 = 200;
 const MAX_CONCURRENCY: usize = 10;
 
 // 全局HTTP客户端（复用连接池）
@@ -50,8 +50,16 @@ async fn fetch_market_quote_page(
 
 // 并发拉取全市场标的完整行情数据
 pub async fn fetch_all_market_quotes(client: &Client) -> Result<Vec<Stock>, RequestError> {
-    let first_page = fetch_market_quote_page(client, PAGE_SIZE, 1).await?;
-    println!("拉取第 1 页成功");
+    let first_page = match fetch_market_quote_page(client, PAGE_SIZE, 1).await {
+        Ok(page) => {
+            println!("拉取第 1 页成功");
+            page
+        }
+        Err(e) => {
+            eprintln!("拉取第 1 页失败: {:?}", e);
+            return Ok(Vec::new());
+        }
+    };
 
     let total = first_page.data.total;
     if total <= 0 {
