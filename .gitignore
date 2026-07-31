@@ -9,16 +9,6 @@ build/
 *.test
 *.out
 
-# gostock specific
-
-# gostock
-gostock
-build/
-test*
-*.csv
-
-# Coverage
-
 # Secrets & Config (keep templates, ignore actual secrets)
 .env
 
@@ -29,3 +19,11 @@ test*
 # Added by goreleaser init:
 dist/
 *.vite/
+
+# gostock specific
+gostock
+gostock.db*
+
+# helper files
+docs/
+.codegraph/

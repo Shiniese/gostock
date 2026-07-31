@@ -1,119 +1,202 @@
 package indicators
 
-import "math"
+import (
+	"math"
 
-// 原地清理浮点数组中的NaN（非数字）值，将所有NaN替换为0
-//
-// 参数:
-//
-//	arr: 待处理的浮点型切片，会直接修改原切片的内容
-func cleanNan(arr []float64) {
-	for i, v := range arr {
-		if math.IsNaN(v) {
-			arr[i] = 0
+	"github.com/markcheno/go-talib"
+)
+
+// CleanNaN replaces NaN values with 0.
+func CleanNaN(s []float64) {
+	for i := range s {
+		if math.IsNaN(s[i]) {
+			s[i] = 0
 		}
 	}
 }
 
-// 原地清理浮点数组中的Inf（无穷大）值，将正无穷、负无穷都替换为0
-//
-// 参数:
-//
-//	arr: 待处理的浮点型切片，会直接修改原切片的内容
-func cleanInf(arr []float64) {
-	for i, v := range arr {
-		if math.IsInf(v, 0) {
-			arr[i] = 0
+// CleanInf replaces Inf values with 0.
+func CleanInf(s []float64) {
+	for i := range s {
+		if math.IsInf(s[i], 0) {
+			s[i] = 0
 		}
 	}
 }
 
-// 将数组向右偏移n个位置，左侧空出的位置用fill值填充，返回新数组，原数组不受影响
-//
-// 参数:
-//
-//	arr: 原始数组
-//	n: 偏移量，必须为非负整数，偏移n位后原数组最后n个元素会被丢弃
-//	fill: 左侧填充值
-//
-// 返回值:
-//
-//	偏移后的新数组，长度和原数组一致
-//
-// 注意:
-//
-//	若n >= 数组长度，返回的数组所有元素都为fill值
-func shift(arr []float64, n int, fill float64) []float64 {
+// SMA computes the simple moving average.
+// Leading positions (where the window isn't full) are set to 0.
+func SMA(data []float64, period int) []float64 {
+	result := talib.Sma(data, period)
+	CleanNaN(result)
+	return result
+}
+
+// SMAEM computes the East Money (TDX) style weighted moving average.
+// Y[i] = (X[i]*M + Y[i-1]*(N-M)) / N with Y[0] = X[0].
+// SMA(X,N,1) is the Wilder-style smoothing used by the official RSI formula.
+func SMAEM(data []float64, n, m int) []float64 {
+	result := make([]float64, len(data))
+	if n <= 0 || m <= 0 || len(data) == 0 {
+		return result
+	}
+	result[0] = data[0]
+	for i := 1; i < len(data); i++ {
+		result[i] = (data[i]*float64(m) + result[i-1]*float64(n-m)) / float64(n)
+	}
+	return result
+}
+
+// EMA computes the exponential moving average.
+func EMA(data []float64, period int) []float64 {
+	result := talib.Ema(data, period)
+	CleanNaN(result)
+	return result
+}
+
+// MACD computes MACD line, signal line, and histogram.
+func MACD(closes []float64) (macdLine, signalLine, histogram []float64) {
+	macdLine, signalLine, histogram = talib.Macd(closes, 12, 26, 9)
+	CleanNaN(macdLine)
+	CleanNaN(signalLine)
+	CleanNaN(histogram)
+	CleanInf(macdLine)
+	CleanInf(signalLine)
+	CleanInf(histogram)
+	return
+}
+
+// MACDEM computes the East Money style MACD (histogram * 2).
+func MACDEM(closes []float64) (macdLine, signalLine, histogram []float64) {
+	macdLine, signalLine, histogram = MACD(closes)
+	for i := range histogram {
+		histogram[i] *= 2
+	}
+	return
+}
+
+// STOCH computes KDJ (Stochastic) values using a NaN-safe approach.
+func STOCH(highs, lows, closes []float64) (k, d, j []float64) {
+	n := len(highs)
+	resultK := make([]float64, n)
+	resultD := make([]float64, n)
+	resultJ := make([]float64, n)
+
+	kPeriod := 9
+	rsv := make([]float64, n)
+	for i := range rsv {
+		rsv[i] = math.NaN()
+	}
+
+	for i := kPeriod - 1; i < n; i++ {
+		highest := highs[i]
+		lowest := lows[i]
+		for jj := 0; jj < kPeriod; jj++ {
+			idx := i - jj
+			if highs[idx] > highest {
+				highest = highs[idx]
+			}
+			if lows[idx] < lowest {
+				lowest = lows[idx]
+			}
+		}
+		range_ := highest - lowest
+		if range_ > 0 {
+			rsv[i] = 100.0 * (closes[i] - lowest) / range_
+		} else {
+			rsv[i] = 50.0
+		}
+	}
+
+	for i := 0; i < n; i++ {
+		if !isFinite(rsv[i]) {
+			continue
+		}
+		if i == 0 || !isFinite(resultK[i-1]) {
+			resultK[i] = rsv[i]
+		} else {
+			resultK[i] = (rsv[i] + resultK[i-1]*2) / 3
+		}
+	}
+
+	for i := 0; i < n; i++ {
+		if !isFinite(resultK[i]) {
+			continue
+		}
+		if i == 0 || !isFinite(resultD[i-1]) {
+			resultD[i] = resultK[i]
+		} else {
+			resultD[i] = (resultK[i] + resultD[i-1]*2) / 3
+		}
+	}
+
+	for i := 0; i < n; i++ {
+		if isFinite(resultK[i]) && isFinite(resultD[i]) {
+			resultJ[i] = 3*resultK[i] - 2*resultD[i]
+		} else {
+			resultJ[i] = 0
+		}
+	}
+
+	CleanNaN(resultK)
+	CleanNaN(resultD)
+	CleanNaN(resultJ)
+
+	return resultK, resultD, resultJ
+}
+
+// Shift shifts an array right by n positions, filling empty positions with fill.
+func Shift(arr []float64, n int, fill float64) []float64 {
 	out := make([]float64, len(arr))
-
-	for i := range n {
+	for i := range out {
 		out[i] = fill
 	}
-
-	copy(out[n:], arr[:len(arr)-n])
-
+	if n < len(arr) {
+		copy(out[n:], arr[:len(arr)-n])
+	}
 	return out
 }
 
-// 安全获取数组中指定索引偏移前的元素，避免索引越界
-//
-//	参数 arr: 目标数组
-//	参数 i: 当前索引
-//	参数 shift: 向前偏移的位数（非负整数），比如shift=1表示取i的前1位元素
-//
-// 返回值:
-//
-//	若i - shift >= 0，返回arr[i-shift]，否则返回0
-//
-// 适用于时序指标计算中需要访问历史数据、避免数组下标越界的场景
-func safeShift(arr []float64, i, shift int) float64 {
-	if i-shift >= 0 {
+// SafeShift safely returns arr[i-shift] or 0 if out of bounds.
+func SafeShift(arr []float64, i int, shift int) float64 {
+	if i >= shift {
 		return arr[i-shift]
 	}
 	return 0
 }
 
-// 计算数组的一阶差分（相邻元素的差值），返回新数组，原数组不受影响
-//
-// 参数:
-//
-//	arr: 原始数组
-//
-// 返回值:
-//
-//	差分结果数组，长度和原数组一致：第一个元素固定为0，从第二个元素开始为 arr[i] - arr[i-1]
-//
-// 注意:
-//
-//	若输入数组为空，返回空数组
-func diff(arr []float64) []float64 {
-	out := make([]float64, len(arr))
-	if len(arr) > 0 {
-		out[0] = 0
-		for i := 1; i < len(arr); i++ {
-			out[i] = arr[i] - arr[i-1]
-		}
-	}
-	return out
-}
+// RSI computes the Relative Strength Index using the East Money formula:
+// RSI = SMA(MAX(CLOSE-LC,0),N,1) / SMA(ABS(CLOSE-LC),N,1) * 100
+// where SMA(X,N,1) is the Wilder-style smoothing (see SMAEM).
+func RSI(closes []float64, period int) []float64 {
+	result := make([]float64, len(closes))
+	gains := make([]float64, len(closes))
+	losses := make([]float64, len(closes))
 
-// 按位置比较两个数组的元素，返回新数组：对应位置a的元素大于b时取a的值，否则取0
-//
-//	参数 a, b:待比较的两个数组，长度必须相同，否则会panic
-//
-// 返回值:
-//
-//	比较结果数组，长度和输入数组一致
-//
-// 注意:
-//
-//	仅当a[i] > b[i]时out[i] = a[i]，其余场景（小于、等于、NaN等）均为0
-func whereGreater(a, b []float64) []float64 {
-	out := make([]float64, len(a))
-	for i := range a {
-		if a[i] > b[i] {
-			out[i] = a[i]
+	for i := 1; i < len(closes); i++ {
+		diff := closes[i] - closes[i-1]
+		if diff > 0 {
+			gains[i] = diff
+		} else {
+			losses[i] = -diff
 		}
 	}
-	return out
+
+	avgGain := SMAEM(gains, period, 1)
+	avgLoss := SMAEM(losses, period, 1)
+
+	for i := 0; i < len(closes); i++ {
+		denom := avgGain[i] + avgLoss[i]
+		if denom == 0 {
+			if avgGain[i] == 0 {
+				result[i] = 50
+			} else {
+				result[i] = 100
+			}
+		} else {
+			result[i] = 100 * avgGain[i] / denom
+		}
+	}
+
+	return result
 }

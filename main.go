@@ -1,8 +1,6 @@
 package main
 
-import (
-	"gostock/cmd"
-)
+import "github.com/Shiniese/GoStock/cmd"
 
 func main() {
 	cmd.Execute()

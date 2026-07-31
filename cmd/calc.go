@@ -1,127 +1,91 @@
 package cmd
 
 import (
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
-	"time"
+	"fmt"
 
+	"github.com/Shiniese/GoStock/internal/db"
+	"github.com/Shiniese/GoStock/internal/service"
 	"github.com/spf13/cobra"
-
-	"gostock/internal/indicators"
 )
 
 var (
-	filePath      string
-	calcEndDate   string
-	threshold     int
-	calcThreshold int
+	calcPeriod string
+	calcCodes  []string
+	calcAll    bool
+	calcFull   bool
 )
 
 var calcCmd = &cobra.Command{
 	Use:   "calc",
-	Short: "从CSV文件读取K线数据并计算股票指标",
-	Long: `从指定的CSV文件读取K线数据，结合输入的结束日期和阈值参数，计算生成股票指标结果。
-示例用法:
-  ./gostock calc --csv ./kline.csv --end-date 20240520 --threshold 5 --calc-threshold 10`,
-
-	PreRunE: func(cmd *cobra.Command, args []string) error {
-
-		if strings.TrimSpace(filePath) == "" {
-			return &ParameterError{Param: "csv", Reason: "CSV文件路径不能为空"}
-		}
-
-		fileInfo, err := os.Stat(filePath)
-		if err != nil {
-			if os.IsNotExist(err) {
-				return &ParameterError{Param: "csv", Reason: "文件不存在: " + filePath}
-			}
-			return &ParameterError{Param: "csv", Reason: "无法访问文件: " + err.Error()}
-		}
-		if fileInfo.IsDir() {
-			return &ParameterError{Param: "csv", Reason: "路径指向目录而非文件: " + filePath}
-		}
-
-		if strings.TrimSpace(calcEndDate) != "" {
-			_, err = time.Parse("20060102", calcEndDate)
-			if err != nil {
-				return &ParameterError{Param: "end-date", Reason: "日期格式错误，请使用YYYYMMDD格式: " + err.Error()}
-			}
-		}
-
-		if threshold < 0 {
-			return &ParameterError{Param: "threshold", Reason: "阈值不能为负数，当前值: " + strconv.Itoa(threshold)}
-		}
-		if calcThreshold < 0 {
-			return &ParameterError{Param: "calc-threshold", Reason: "计算阈值不能为负数，当前值: " + strconv.Itoa(calcThreshold)}
-		}
-
-		return nil
-	},
-
+	Short: "计算技术指标",
+	Long: `计算技术指标，支持两种模式：
+  增补模式（默认）：读取全部K线，仅写入新增日期的指标行
+  全量覆盖模式（--full）：读取全部K线，覆盖写入所有指标行`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-
-		kLines, err := inputFile(filePath)
+		period, err := db.PeriodFromString(calcPeriod)
 		if err != nil {
-			return &RuntimeError{Step: "解析数据", Err: err}
+			return err
 		}
 
-		if len(kLines) == 0 {
-			cmd.Println("警告: 文件中未读取到有效K线数据")
+		logf("正在打开数据库: %s", dbPath)
+		database, err := db.Open(dbPath)
+		if err != nil {
+			logFail("打开数据库失败: %v", err)
+			return err
+		}
+		defer database.Close()
+
+		if err := database.InitSchema(); err != nil {
+			logFail("初始化数据库失败: %v", err)
+			return err
+		}
+
+		var codes []string
+		if calcAll {
+			klineDAO := db.NewKlineDAO(database.DB)
+			codes, err = klineDAO.DistinctCodes(period)
+			if err != nil {
+				logFail("获取代码列表失败: %v", err)
+				return err
+			}
+		} else if len(calcCodes) > 0 {
+			codes = calcCodes
+		} else {
+			return fmt.Errorf("请指定 --codes（指定股票）或 --all（全部股票）")
+		}
+
+		if len(codes) == 0 {
+			logOK("没有需要计算的股票")
+			logSync(database, "calc", period.KlineTable(), nil, 0)
 			return nil
 		}
-		cmd.Printf("成功读取K线数据: %d 条\n", len(kLines))
 
-		kLinesWithIndicator, err := indicators.CalcIndicators(kLines, calcEndDate, threshold, calcThreshold)
+		calcMode := service.ModeIncremental
+		modeName := "增补模式"
+		if calcFull {
+			calcMode = service.ModeFull
+			modeName = "全量覆盖"
+		}
+		logf("开始计算指标 | 模式: %s | 股票数: %d | 周期: %s", modeName, len(codes), calcPeriod)
+
+		logDebug("启动计算: 模式=%s, 周期=%s, 股票数=%d, 并发=%d", modeName, calcPeriod, len(codes), concurrency)
+		bar := NewProgressBar(len(codes), "计算进度", !noProgress)
+		progress := func(done, total int) { bar.Inc() }
+		err = service.CalculateAllWithProgress(database, period, codes, concurrency, calcMode, progress)
+		bar.Done()
 		if err != nil {
-			return &RuntimeError{Step: "计算股票指标", Err: err}
+			logFail("计算失败: %v", err)
+		} else {
+			logOK("计算完成，共处理 %d 只股票", len(codes))
 		}
-		cmd.Printf("成功计算股票指标: %d 条\n", len(kLinesWithIndicator))
-
-		for i, ind := range kLinesWithIndicator {
-
-			cmd.Printf("指标%d: %+v\n", i+1, ind)
-		}
-
-		format := strings.ToLower(filepath.Ext(filePath))
-		if format != "" {
-			format = format[1:]
-		}
-		outputFile(kLinesWithIndicator, filePath+"_indicator."+format, format)
-
-		return nil
+		logSync(database, "calc", period.KlineTable(), err, len(codes))
+		return err
 	},
 }
 
 func init() {
-
-	calcCmd.Flags().SortFlags = false
-
-	calcCmd.Flags().StringVarP(&filePath, "csv", "f", "", "【必填】K线数据CSV文件路径")
-	calcCmd.Flags().StringVarP(&calcEndDate, "end-date", "e", "", "计算结束日期，格式YYYY-MM-DD，默认值为空，即全部计算")
-	calcCmd.Flags().IntVarP(&threshold, "threshold", "t", 0, "阈值参数，默认值 0，即全部返回")
-	calcCmd.Flags().IntVarP(&calcThreshold, "calc-threshold", "c", 0, "计算阈值参数，默认值 0，即全部计算")
-
-	_ = calcCmd.MarkFlagRequired("csv")
-
-	rootCmd.AddCommand(calcCmd)
-}
-
-type ParameterError struct {
-	Param  string
-	Reason string
-}
-
-func (e *ParameterError) Error() string {
-	return "参数错误 [" + e.Param + "]: " + e.Reason
-}
-
-type RuntimeError struct {
-	Step string
-	Err  error
-}
-
-func (e *RuntimeError) Error() string {
-	return "执行失败 (" + e.Step + "): " + e.Err.Error()
+	calcCmd.Flags().StringVarP(&calcPeriod, "period", "p", "daily", "时间周期 (daily/weekly/monthly)")
+	calcCmd.Flags().StringSliceVar(&calcCodes, "codes", nil, "股票代码列表")
+	calcCmd.Flags().BoolVar(&calcAll, "all", false, "计算所有已有数据的股票（读取全部K线，仅增补新指标行）")
+	calcCmd.Flags().BoolVar(&calcFull, "full", false, "全量覆盖重算（读取全部K线，覆盖写入所有指标行）")
 }
