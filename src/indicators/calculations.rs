@@ -1,5 +1,5 @@
 use kand::ohlcv::{
-    atr, bbands, cci, ema, macd, mfi, roc, rsi, sma, tema, trange, trix, willr,
+    atr, bbands, cci, ema, macd, mfi, obv, roc, rsi, sar, sma, tema, trange, trix, willr,
 };
 
 use super::helper::*;
@@ -51,11 +51,9 @@ pub fn macd_em(closes: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
 pub fn stoch(highs: &[f64], lows: &[f64], closes: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let len = highs.len();
     let k_period = 9usize;
-    let slow_period = 5usize;
-    let d_period = 5usize;
 
-    // Fast %K
-    let mut fast_k = vec![f64::NAN; len];
+    // RSV = (Close - LowestLow_N) / (HighestHigh_N - LowestLow_N) * 100
+    let mut rsv = vec![f64::NAN; len];
     for i in (k_period - 1)..len {
         let mut highest_high = highs[i];
         let mut lowest_low = lows[i];
@@ -65,17 +63,39 @@ pub fn stoch(highs: &[f64], lows: &[f64], closes: &[f64]) -> (Vec<f64>, Vec<f64>
             lowest_low = lowest_low.min(lows[idx]);
         }
         let range = highest_high - lowest_low;
-        fast_k[i] = if range > 0.0 {
+        rsv[i] = if range > 0.0 {
             100.0 * (closes[i] - lowest_low) / range
         } else {
             50.0
         };
     }
 
-    // Slow %K = SMA(Fast %K), %D = SMA(Slow %K)
-    // Use a NaN-safe SMA: a window only yields a value once all its inputs are valid.
-    let mut kdjk = sma_nan_safe(&fast_k, slow_period);
-    let mut kdjd = sma_nan_safe(&kdjk, d_period);
+    // K = SMA(RSV, 3, 1) — Chinese weighted moving average
+    // SMA[i] = (input[i] * M + SMA[i-1] * (N - M)) / N
+    let mut kdjk = vec![f64::NAN; len];
+    for i in 0..len {
+        if !rsv[i].is_finite() {
+            continue;
+        }
+        if i == 0 || !kdjk[i - 1].is_finite() {
+            kdjk[i] = rsv[i];
+        } else {
+            kdjk[i] = (rsv[i] + kdjk[i - 1] * 2.0) / 3.0;
+        }
+    }
+
+    // D = SMA(K, 3, 1)
+    let mut kdjd = vec![f64::NAN; len];
+    for i in 0..len {
+        if !kdjk[i].is_finite() {
+            continue;
+        }
+        if i == 0 || !kdjd[i - 1].is_finite() {
+            kdjd[i] = kdjk[i];
+        } else {
+            kdjd[i] = (kdjk[i] + kdjd[i - 1] * 2.0) / 3.0;
+        }
+    }
 
     let mut kdjj = vec![0.0; len];
     for i in 0..len {
@@ -243,9 +263,9 @@ pub fn cr(closes: &[f64], highs: &[f64], lows: &[f64]) -> (Vec<f64>, Vec<f64>, V
     let mut cr_ma2 = vec![f64::NAN; n];
     let mut cr_ma3 = vec![f64::NAN; n];
 
-    let _ = sma::sma(&cr_out, 10, &mut cr_ma1);
-    let _ = sma::sma(&cr_out, 20, &mut cr_ma2);
-    let _ = sma::sma(&cr_out, 40, &mut cr_ma3);
+    let _ = sma::sma(&cr_out, 5, &mut cr_ma1);
+    let _ = sma::sma(&cr_out, 10, &mut cr_ma2);
+    let _ = sma::sma(&cr_out, 20, &mut cr_ma3);
 
     clean_nan(&mut cr_ma1);
     clean_nan(&mut cr_ma2);
@@ -438,7 +458,7 @@ pub fn dmi(
         highs,
         lows,
         closes,
-        6, // 注意：原代码使用的是 6，通常 ADX 周期也是 14，请确认需求
+        14,
         &mut adx,
         &mut smoothed_plus_dm,
         &mut smoothed_minus_dm,
@@ -450,7 +470,7 @@ pub fn dmi(
         highs,
         lows,
         closes,
-        6, // 注意：原代码使用的是 6
+        14,
         &mut adxr,
         &mut adx_intermediate,
         &mut smoothed_plus_dm,
@@ -1278,16 +1298,463 @@ pub fn vol(_closes: &[f64], volumes: &[f64]) -> (Vec<f64>, Vec<f64>) {
     (vol5, vol10)
 }
 
-pub fn ma(closes: &[f64]) -> (Vec<f64>, Vec<f64>) {
+pub fn ma(closes: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
     let n = closes.len();
+    let mut ma5 = vec![f64::NAN; n];
+    let mut ma10 = vec![f64::NAN; n];
     let mut ma20 = vec![f64::NAN; n];
+    let mut ma30 = vec![f64::NAN; n];
+    let mut ma60 = vec![f64::NAN; n];
     let mut ma200 = vec![f64::NAN; n];
 
+    let _ = sma::sma(closes, 5, &mut ma5);
+    let _ = sma::sma(closes, 10, &mut ma10);
     let _ = sma::sma(closes, 20, &mut ma20);
+    let _ = sma::sma(closes, 30, &mut ma30);
+    let _ = sma::sma(closes, 60, &mut ma60);
     let _ = sma::sma(closes, 200, &mut ma200);
 
+    clean_nan(&mut ma5);
+    clean_nan(&mut ma10);
     clean_nan(&mut ma20);
+    clean_nan(&mut ma30);
+    clean_nan(&mut ma60);
     clean_nan(&mut ma200);
 
-    (ma20, ma200)
+    (ma5, ma10, ma20, ma30, ma60, ma200)
+}
+
+pub fn expma(closes: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    let n = closes.len();
+    let mut expma12 = vec![f64::NAN; n];
+    let mut expma50 = vec![f64::NAN; n];
+    let _ = ema::ema(closes, 12, None, &mut expma12);
+    let _ = ema::ema(closes, 50, None, &mut expma50);
+    clean_nan(&mut expma12);
+    clean_nan(&mut expma50);
+    (expma12, expma50)
+}
+
+pub fn obv_calc(closes: &[f64], volumes: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    let n = closes.len();
+    let mut obv_out = vec![f64::NAN; n];
+    let _ = obv::obv(closes, volumes, &mut obv_out);
+
+    let mut obv_ma = vec![f64::NAN; n];
+    let _ = sma::sma(&obv_out, 30, &mut obv_ma);
+
+    clean_nan(&mut obv_out);
+    clean_nan(&mut obv_ma);
+
+    (obv_out, obv_ma)
+}
+
+pub fn sar_calc(highs: &[f64], lows: &[f64]) -> Vec<f64> {
+    let n = highs.len();
+    let mut sar_out = vec![f64::NAN; n];
+    let mut is_long = vec![false; n];
+    let mut af = vec![f64::NAN; n];
+    let mut ep = vec![f64::NAN; n];
+    let _ = sar::sar(highs, lows, 0.02, 0.2, &mut sar_out, &mut is_long, &mut af, &mut ep);
+    clean_nan(&mut sar_out);
+    sar_out
+}
+
+pub fn bbi(closes: &[f64]) -> Vec<f64> {
+    let n = closes.len();
+    let mut ma3 = vec![f64::NAN; n];
+    let mut ma6 = vec![f64::NAN; n];
+    let mut ma12 = vec![f64::NAN; n];
+    let mut ma24 = vec![f64::NAN; n];
+
+    let _ = sma::sma(closes, 3, &mut ma3);
+    let _ = sma::sma(closes, 6, &mut ma6);
+    let _ = sma::sma(closes, 12, &mut ma12);
+    let _ = sma::sma(closes, 24, &mut ma24);
+
+    let mut bbi_out = vec![f64::NAN; n];
+    for i in 0..n {
+        if ma3[i].is_finite() && ma6[i].is_finite() && ma12[i].is_finite() && ma24[i].is_finite() {
+            bbi_out[i] = (ma3[i] + ma6[i] + ma12[i] + ma24[i]) / 4.0;
+        }
+    }
+
+    clean_nan(&mut bbi_out);
+    bbi_out
+}
+
+// ================= 东方财富版指标函数 =================
+
+/// DMI - 东方财富/通达信版本
+/// PDI = SUM(+DM,14) / SUM(TR,14) * 100
+/// MDI = SUM(-DM,14) / SUM(TR,14) * 100
+/// DX = |PDI - MDI| / (PDI + MDI) * 100
+/// ADX = SMA(DX,6,1)（Wilder 平滑）
+/// ADXR = (ADX + REF(ADX,6)) / 2
+pub fn dmi_em(
+    highs: &[f64],
+    lows: &[f64],
+    closes: &[f64],
+) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
+    let n = highs.len();
+    const DI_PERIOD: usize = 14;
+    const ADX_PERIOD: usize = 6;
+
+    let mut tr = vec![0.0; n];
+    let mut plus_dm = vec![0.0; n];
+    let mut minus_dm = vec![0.0; n];
+
+    for i in 0..n {
+        if i == 0 {
+            tr[i] = highs[i] - lows[i];
+        } else {
+            let hl = highs[i] - lows[i];
+            let hc = (highs[i] - closes[i - 1]).abs();
+            let lc = (lows[i] - closes[i - 1]).abs();
+            tr[i] = hl.max(hc).max(lc);
+            let hd = highs[i] - highs[i - 1];
+            let ld = lows[i - 1] - lows[i];
+            if hd > 0.0 && hd > ld {
+                plus_dm[i] = hd;
+            }
+            if ld > 0.0 && ld > hd {
+                minus_dm[i] = ld;
+            }
+        }
+    }
+
+    let tr_sum = rolling_sum(&tr, DI_PERIOD);
+    let plus_dm_sum = rolling_sum(&plus_dm, DI_PERIOD);
+    let minus_dm_sum = rolling_sum(&minus_dm, DI_PERIOD);
+
+    let mut pdi = vec![0.0; n];
+    let mut mdi = vec![0.0; n];
+    for i in 0..n {
+        let trs = tr_sum[i];
+        if trs.is_finite() && trs != 0.0 {
+            pdi[i] = plus_dm_sum[i] / trs * 100.0;
+            mdi[i] = minus_dm_sum[i] / trs * 100.0;
+        }
+    }
+    clean_inf(&mut pdi);
+    clean_inf(&mut mdi);
+
+    let mut dx = vec![f64::NAN; n];
+    for i in 0..n {
+        let sum = pdi[i] + mdi[i];
+        if sum > 0.0 {
+            dx[i] = (pdi[i] - mdi[i]).abs() / sum * 100.0;
+        }
+    }
+    clean_inf(&mut dx);
+
+    // ADX = SMA(DX,6,1) — Wilder 平滑
+    let mut adx = vec![f64::NAN; n];
+    for i in 0..n {
+        if !dx[i].is_finite() {
+            continue;
+        }
+        if i == 0 || !adx[i - 1].is_finite() {
+            adx[i] = dx[i];
+        } else {
+            adx[i] = (dx[i] + adx[i - 1] * (ADX_PERIOD as f64 - 1.0)) / ADX_PERIOD as f64;
+        }
+    }
+    clean_nan(&mut adx);
+
+    // ADXR = (ADX + REF(ADX,6)) / 2
+    let adx_shifted = shift(&adx, ADX_PERIOD, f64::NAN);
+    let mut adxr = vec![f64::NAN; n];
+    for i in 0..n {
+        if adx[i].is_finite() && adx_shifted[i].is_finite() {
+            adxr[i] = (adx[i] + adx_shifted[i]) / 2.0;
+        }
+    }
+    clean_nan(&mut adxr);
+
+    (pdi, mdi, dx, adx, adxr)
+}
+
+/// OBV - 东方财富版本，首日 OBV=volumes[0]，后按收盘涨跌累积成交量
+pub fn obv_em_calc(closes: &[f64], volumes: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    let n = closes.len();
+    if n == 0 {
+        return (Vec::new(), Vec::new());
+    }
+    let mut obv_out = vec![f64::NAN; n];
+
+    obv_out[0] = volumes[0];
+    for i in 1..n {
+        if closes[i] > closes[i - 1] {
+            obv_out[i] = obv_out[i - 1] + volumes[i];
+        } else if closes[i] < closes[i - 1] {
+            obv_out[i] = obv_out[i - 1] - volumes[i];
+        } else {
+            obv_out[i] = obv_out[i - 1];
+        }
+    }
+
+    let mut obv_ma = vec![f64::NAN; n];
+    let _ = sma::sma(&obv_out, 30, &mut obv_ma);
+    clean_nan(&mut obv_ma);
+
+    (obv_out, obv_ma)
+}
+
+/// CR - 东方财富版本
+/// CR 主值算法不变（SMA(h_m,26)*26/SMA(m_l,26)*26*100），
+/// 三条均线周期改为 10/20/40，各前移 M/2.5+1 位
+pub fn cr_em(closes: &[f64], highs: &[f64], lows: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
+    let n = closes.len();
+    if n == 0 {
+        return (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    }
+
+    let mut m_price = vec![0.0; n];
+    for i in 0..n {
+        m_price[i] = (highs[i] + lows[i]) / 2.0;
+    }
+
+    let m_price_sf1 = shift(&m_price, 1, m_price[0]);
+
+    let mut h_m = vec![0.0; n];
+    let mut m_l = vec![0.0; n];
+    for i in 0..n {
+        h_m[i] = if highs[i] > m_price_sf1[i] { highs[i] - m_price_sf1[i] } else { 0.0 };
+        m_l[i] = if m_price_sf1[i] > lows[i] { m_price_sf1[i] - lows[i] } else { 0.0 };
+    }
+
+    let hm_sum_sma = {
+        let mut v = vec![f64::NAN; n];
+        let _ = sma::sma(&h_m, 26, &mut v);
+        v
+    };
+    let ml_sum_sma = {
+        let mut v = vec![f64::NAN; n];
+        let _ = sma::sma(&m_l, 26, &mut v);
+        v
+    };
+
+    let mut cr_out = vec![0.0; n];
+    for i in 0..n {
+        let hm = if hm_sum_sma[i].is_nan() { f64::NAN } else { hm_sum_sma[i] * 26.0 };
+        let ml = if ml_sum_sma[i].is_nan() { f64::NAN } else { ml_sum_sma[i] * 26.0 };
+        if ml.is_finite() && ml != 0.0 {
+            cr_out[i] = hm / ml * 100.0;
+        }
+    }
+    clean_nan(&mut cr_out);
+    clean_inf(&mut cr_out);
+
+    // 均线：M1=10, M2=20, M3=40，各前移 M/2.5+1 位
+    let sma_ma = |period: usize| -> Vec<f64> {
+        let mut v = vec![f64::NAN; n];
+        let _ = sma::sma(&cr_out, period, &mut v);
+        clean_nan(&mut v);
+        v
+    };
+
+    let mut cr_ma1 = shift(&sma_ma(10), 5, f64::NAN);
+    let mut cr_ma2 = shift(&sma_ma(20), 9, f64::NAN);
+    let mut cr_ma3 = shift(&sma_ma(40), 17, f64::NAN);
+
+    clean_nan(&mut cr_ma1);
+    clean_nan(&mut cr_ma2);
+    clean_nan(&mut cr_ma3);
+
+    (cr_out, cr_ma1, cr_ma2, cr_ma3)
+}
+
+/// ROC - 东方财富版本
+/// ROC = (close[i]/close[i-12] - 1) * 100
+/// ROC_MA = SMA(ROC, 6) — 简单移动平均
+pub fn roc_em(closes: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let n = closes.len();
+    const PERIOD: usize = 12;
+    const MA_PERIOD: usize = 6;
+
+    let mut roc_out = vec![f64::NAN; n];
+    for i in PERIOD..n {
+        if closes[i - PERIOD] != 0.0 {
+            roc_out[i] = (closes[i] / closes[i - PERIOD] - 1.0) * 100.0;
+        }
+    }
+    clean_inf(&mut roc_out);
+
+    // ROC_MA = SMA(ROC, 6) — 简单移动平均
+    let mut rocma = sma_nan_safe(&roc_out, MA_PERIOD);
+    clean_nan(&mut rocma);
+
+    let mut rocema = vec![f64::NAN; n];
+    let _ = ema::ema(&roc_out, 9, None, &mut rocema);
+    clean_nan(&mut rocema);
+
+    clean_nan(&mut roc_out);
+
+    (roc_out, rocma, rocema)
+}
+
+/// SAR - 东方财富/通达信版本
+/// 步长 0.02、上限 0.2
+/// 初始趋势由前两日收盘价判断，SAR 初始值取反向极值
+/// 多头反转判断用 low[i] ≤ SAR，空头反转判断用 high[i] ≥ SAR
+pub fn sar_em_calc(highs: &[f64], lows: &[f64], closes: &[f64]) -> Vec<f64> {
+    let n = highs.len().min(lows.len()).min(closes.len());
+    if n < 2 {
+        return if n == 0 { vec![] } else { vec![0.0] };
+    }
+
+    let af_step = 0.02;
+    let af_max = 0.2;
+
+    let mut sar_out = vec![0.0; n];
+    let mut af = af_step;
+    let mut is_long: bool;
+    let mut ep: f64;
+
+    // 初始趋势：第二日收盘≥第一日收盘为多头，否则空头
+    if closes[1] > closes[0] {
+        is_long = true;
+        ep = highs[0];
+        sar_out[0] = lows[0];
+    } else {
+        is_long = false;
+        ep = lows[0];
+        sar_out[0] = highs[0];
+    }
+
+    for i in 1..n {
+        if is_long {
+            sar_out[i] = sar_out[i - 1] + af * (ep - sar_out[i - 1]);
+            if i >= 2 {
+                sar_out[i] = sar_out[i].min(lows[i - 1]).min(lows[i - 2]);
+            } else {
+                sar_out[i] = sar_out[i].min(lows[i - 1]);
+            }
+            if highs[i] > ep {
+                ep = highs[i];
+                af = (af + af_step).min(af_max);
+            }
+            if lows[i] <= sar_out[i] {
+                is_long = false;
+                sar_out[i] = ep;
+                ep = lows[i];
+                af = af_step;
+            }
+        } else {
+            sar_out[i] = sar_out[i - 1] - af * (sar_out[i - 1] - ep);
+            if i >= 2 {
+                sar_out[i] = sar_out[i].max(highs[i - 1]).max(highs[i - 2]);
+            } else {
+                sar_out[i] = sar_out[i].max(highs[i - 1]);
+            }
+            if lows[i] < ep {
+                ep = lows[i];
+                af = (af + af_step).min(af_max);
+            }
+            if highs[i] >= sar_out[i] {
+                is_long = true;
+                sar_out[i] = ep;
+                ep = highs[i];
+                af = af_step;
+            }
+        }
+    }
+
+    sar_out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_obv_em_calc_handles_empty() {
+        let (obv, ma) = obv_em_calc(&[], &[]);
+        assert!(obv.is_empty());
+        assert!(ma.is_empty());
+    }
+
+    #[test]
+    fn test_obv_em_calc_initial_volume() {
+        let closes = vec![10.0, 11.0, 10.5];
+        let volumes = vec![1000.0, 1500.0, 1200.0];
+        let (obv, _ma) = obv_em_calc(&closes, &volumes);
+        assert_eq!(obv[0], 1000.0);
+        assert_eq!(obv[1], 1000.0 + 1500.0);
+        assert_eq!(obv[2], 2500.0 - 1200.0);
+    }
+
+    #[test]
+    fn test_roc_em_basic_properties() {
+        let closes: Vec<f64> = (1..=30).map(|i| 100.0 + i as f64).collect();
+        let (roc, rocma, rocema) = roc_em(&closes);
+        assert_eq!(roc.len(), 30);
+        assert_eq!(roc[11], 0.0);
+        let expected = (113.0 / 101.0 - 1.0) * 100.0;
+        assert!((roc[12] - expected).abs() < 1e-10);
+        assert!(!rocma[17].is_nan());
+        assert!(!rocema[20].is_nan());
+    }
+
+    #[test]
+    fn test_sar_em_calc_bullish() {
+        let highs = vec![10.0, 11.0, 12.0, 13.0];
+        let lows = vec![9.0, 10.0, 11.0, 12.0];
+        let closes = vec![9.5, 10.5, 11.5, 12.5];
+        let sar = sar_em_calc(&highs, &lows, &closes);
+        assert_eq!(sar.len(), 4);
+        assert_eq!(sar[0], 9.0);
+        assert!(sar[1] < closes[1]);
+    }
+
+    #[test]
+    fn test_sar_em_calc_bearish() {
+        let highs = vec![15.0, 14.0, 13.0, 12.0];
+        let lows = vec![14.0, 13.0, 12.0, 11.0];
+        let closes = vec![14.5, 13.5, 12.5, 11.5];
+        let sar = sar_em_calc(&highs, &lows, &closes);
+        assert_eq!(sar.len(), 4);
+        assert_eq!(sar[0], 15.0);
+    }
+
+    #[test]
+    fn test_cr_em_properties() {
+        let closes: Vec<f64> = (1..=60).map(|i| 50.0 + (i as f64).sin()).collect();
+        let highs: Vec<f64> = closes.iter().map(|c| c + 1.0).collect();
+        let lows: Vec<f64> = closes.iter().map(|c| c - 1.0).collect();
+        let (cr, ma1, ma2, ma3) = cr_em(&closes, &highs, &lows);
+        assert_eq!(cr.len(), 60);
+        assert!(cr[50] > 0.0);
+        assert!(!ma1[20].is_nan());
+        assert!(!ma2[30].is_nan());
+        assert!(!ma3[40].is_nan());
+    }
+
+    #[test]
+    fn test_dmi_em_basic_structure() {
+        let n = 60usize;
+        let highs: Vec<f64> = (0..n).map(|i| 100.0 + (i as f64 * 0.1).sin() * 10.0 + 5.0).collect();
+        let lows: Vec<f64> = (0..n).map(|i| 100.0 + (i as f64 * 0.1).sin() * 10.0 - 5.0).collect();
+        let closes: Vec<f64> = (0..n).map(|i| 100.0 + (i as f64 * 0.1).sin() * 10.0).collect();
+        let (pdi, mdi, dx, adx, adxr) = dmi_em(&highs, &lows, &closes);
+        assert_eq!(pdi.len(), n);
+        assert!(pdi[30] > 0.0 || mdi[30] > 0.0);
+        assert!(adx[25] >= 0.0);
+        assert!(adxr[30] >= 0.0);
+    }
+
+    #[test]
+    fn test_empty_inputs() {
+        let (pdi, mdi, dx, adx, adxr) = dmi_em(&[], &[], &[]);
+        assert!(pdi.is_empty());
+        assert!(adxr.is_empty());
+        let (obv, m) = obv_em_calc(&[], &[]);
+        assert!(obv.is_empty());
+        let (cr, a, b, c) = cr_em(&[], &[], &[]);
+        assert!(cr.is_empty());
+        let (roc, rm, rema) = roc_em(&[]);
+        assert!(roc.is_empty());
+        assert!(sar_em_calc(&[], &[], &[]).is_empty());
+    }
 }

@@ -26,12 +26,12 @@ pub fn compute_indicators(klines: &[KlineRow]) -> Vec<IndicatorRow> {
     let (boll_ub, boll, boll_lb) = calc::boll(&closes);
     let (trix, trix_20_sma) = calc::trix(&closes);
     let tema = calc::tema(&closes);
-    let (cr, cr_ma1, cr_ma2, cr_ma3) = calc::cr(&closes, &highs, &lows);
+    let (cr, cr_ma1, cr_ma2, cr_ma3) = calc::cr_em(&closes, &highs, &lows);
     let (rsi, rsi6, rsi12, rsi24) = calc::rsi(&closes);
     let (vr, vr_6_sma) = calc::vr(&closes, &volumes, &change_pcts);
-    let (roc, rocma, rocema) = calc::roc(&closes);
+    let (roc, rocma, rocema) = calc::roc_em(&closes);
     let (atr, tr) = calc::atr(&highs, &lows, &closes);
-    let (pdi, mdi, dx, adx, adxr) = calc::dmi(&highs, &lows, &closes, &atr);
+    let (pdi, mdi, dx, adx, adxr) = calc::dmi_em(&highs, &lows, &closes);
     let (wr_6, wr_10, wr_14) = calc::wr_em(&highs, &lows, &closes);
     let (cci, cci_84) = calc::cci(&highs, &lows, &closes);
     let (dma, dma_10_sma) = calc::dma(&closes);
@@ -48,11 +48,15 @@ pub fn compute_indicators(klines: &[KlineRow]) -> Vec<IndicatorRow> {
     let (dpo, madpo) = calc::dpo(&closes);
     let vhf = calc::vhf(&closes, &prev_closes);
     let (rvi, rvis) = calc::rvi(&closes, &highs, &lows, &opens, &prev_closes);
+    let (obv, obv_ma) = calc::obv_em_calc(&closes, &volumes);
+    let sar = calc::sar_em_calc(&highs, &lows, &closes);
+    let (expma12, expma50) = calc::expma(&closes);
+    let bbi = calc::bbi(&closes);
+    let (ma5, ma10, ma20, ma30, ma60, ma200) = calc::ma(&closes);
+    let (stochrsi_k, stochrsi_d) = calc::stochrsi(&closes, &rsi);
     let (_fi, force_2, force_13) = calc::fi(&closes, &volumes);
     let (ene_ue, ene, ene_le) = calc::ene(&closes);
     let (vol5, vol10) = calc::vol(&closes, &volumes);
-    let (ma20, ma200) = calc::ma(&closes);
-    let (stochrsi_k, stochrsi_d) = calc::stochrsi(&closes, &rsi);
 
     let mut rows = Vec::with_capacity(n);
     for i in 0..n {
@@ -98,8 +102,9 @@ pub fn compute_indicators(klines: &[KlineRow]) -> Vec<IndicatorRow> {
             atr: atr[i],
             dma: dma[i],
             dma_10_sma: dma_10_sma[i],
-            obv: 0.0,
-            sar: 0.0,
+            obv: obv[i],
+            obv_ma: obv_ma[i],
+            sar: sar[i],
             psy: psy[i],
             psyma: psyma[i],
             br: br[i],
@@ -134,8 +139,15 @@ pub fn compute_indicators(klines: &[KlineRow]) -> Vec<IndicatorRow> {
             ene_le: ene_le[i],
             vol5: vol5[i],
             vol10: vol10[i],
+            ma5: ma5[i],
+            ma10: ma10[i],
             ma20: ma20[i],
+            ma30: ma30[i],
+            ma60: ma60[i],
             ma200: ma200[i],
+            expma12: expma12[i],
+            expma50: expma50[i],
+            bbi: bbi[i],
             stochrsi_k: stochrsi_k[i],
             stochrsi_d: stochrsi_d[i],
             buy_score: 0,

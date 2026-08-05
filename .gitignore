@@ -1,4 +1,7 @@
 /target
-.codegraph
 
 rustock.db*
+
+# helper files
+docs/
+.codegraph/

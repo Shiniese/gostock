@@ -91,6 +91,14 @@ pub struct IndicatorRow {
     pub vol10: f64,
     pub ma20: f64,
     pub ma200: f64,
+    pub ma5: f64,
+    pub ma10: f64,
+    pub ma30: f64,
+    pub ma60: f64,
+    pub expma12: f64,
+    pub expma50: f64,
+    pub obv_ma: f64,
+    pub bbi: f64,
     pub stochrsi_k: f64,
     pub stochrsi_d: f64,
     pub buy_score: i64,
@@ -104,7 +112,8 @@ roc, rocma, rocema, pdi, mdi, dx, adx, adxr, wr_6, wr_10, wr_14, cci, cci_84, tr
 dma_10_sma, obv, sar, psy, psyma, br, ar, emv, emva, bias, bias_12, bias_24, mfi, mfisma, \
 vwma, mvwma, ppo, ppos, ppoh, wt1, wt2, supertrend_ub, supertrend, supertrend_lb, dpo, madpo, \
 vhf, rvi, rvis, fi, force_2, force_13, ene_ue, ene, ene_le, vol5, vol10, ma20, ma200, \
-stochrsi_k, stochrsi_d, buy_score, sell_score, advice";
+ma5, ma10, ma30, ma60, expma12, expma50, obv_ma, bbi, stochrsi_k, stochrsi_d, \
+buy_score, sell_score, advice";
 
 pub struct IndicatorsDao<'a> {
     conn: &'a Connection,
@@ -203,11 +212,19 @@ fn read_indicator_row(row: &rusqlite::Row) -> rusqlite::Result<IndicatorRow> {
         vol10: f(76),
         ma20: f(77),
         ma200: f(78),
-        stochrsi_k: f(79),
-        stochrsi_d: f(80),
-        buy_score: row.get(81)?,
-        sell_score: row.get(82)?,
-        advice: row.get(83)?,
+        ma5: f(79),
+        ma10: f(80),
+        ma30: f(81),
+        ma60: f(82),
+        expma12: f(83),
+        expma50: f(84),
+        obv_ma: f(85),
+        bbi: f(86),
+        stochrsi_k: f(87),
+        stochrsi_d: f(88),
+        buy_score: row.get(89)?,
+        sell_score: row.get(90)?,
+        advice: row.get(91)?,
     })
 }
 
@@ -266,8 +283,8 @@ impl<'a> IndicatorsDao<'a> {
 
     pub fn bulk_upsert(&self, period: &Period, rows: &[IndicatorRow]) -> anyhow::Result<usize> {
         let table = indicators_table(period);
-        // 84 columns total; build placeholders ?1..?84
-        let placeholders: Vec<String> = (1..=84).map(|i| format!("?{}", i)).collect();
+        // 92 columns total; build placeholders ?1..?92
+        let placeholders: Vec<String> = (1..=92).map(|i| format!("?{}", i)).collect();
         let sql = format!(
             "INSERT OR REPLACE INTO {} ({}) VALUES ({})",
             table,
@@ -291,6 +308,7 @@ impl<'a> IndicatorsDao<'a> {
                     r.ppos, r.ppoh, r.wt1, r.wt2, r.supertrend_ub, r.supertrend,
                     r.supertrend_lb, r.dpo, r.madpo, r.vhf, r.rvi, r.rvis, r.fi, r.force_2,
                     r.force_13, r.ene_ue, r.ene, r.ene_le, r.vol5, r.vol10, r.ma20, r.ma200,
+                    r.ma5, r.ma10, r.ma30, r.ma60, r.expma12, r.expma50, r.obv_ma, r.bbi,
                     r.stochrsi_k, r.stochrsi_d, r.buy_score, r.sell_score, r.advice,
                 ])?;
                 count += 1;
