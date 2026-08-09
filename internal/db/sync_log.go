@@ -44,3 +44,25 @@ func (d *SyncLogDAO) Recent(limit int64) ([]SyncLogEntry, error) {
 		Find(&entries).Error
 	return entries, err
 }
+
+func (d *SyncLogDAO) HasSuccessToday(command string) (bool, error) {
+	var count int64
+	err := d.db.Table("sync_log").
+		Where("command = ? AND status = 'success'", command).
+		Where("date(started_at) = date('now','localtime')").
+		Count(&count).Error
+	return count > 0, err
+}
+
+func (d *SyncLogDAO) LatestFinishedAt(command string) (*string, error) {
+	var ts *string
+	err := d.db.Table("sync_log").
+		Select("MAX(finished_at)").
+		Where("command = ?", command).
+		Row().
+		Scan(&ts)
+	if err != nil {
+		return nil, err
+	}
+	return ts, nil
+}

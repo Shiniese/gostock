@@ -470,7 +470,8 @@ func DMI(highs, lows, closes []float64) ([]float64, []float64, []float64, []floa
 	adx = SMA(dx, adxPeriod)
 	// ADX = MA(DX,6) is only defined once DX has 6 valid values (bar 18 =
 	// first PDI at 13 + 5); SMA's leading zeros would otherwise leak early.
-	for i := 0; i < dmPeriod-1+adxPeriod-1; i++ {
+	// Clamp to n so short series (newly listed stocks) never index OOB.
+	for i := 0; i < dmPeriod-1+adxPeriod-1 && i < n; i++ {
 		adx[i] = 0
 	}
 

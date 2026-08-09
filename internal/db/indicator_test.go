@@ -98,6 +98,67 @@ func TestIndicatorsGetLatestWithPrev(t *testing.T) {
 	}
 }
 
+func TestIndicatorsGetHistory(t *testing.T) {
+	db := setupDB(t)
+	dao := NewIndicatorsDAO(db.DB)
+
+	dao.BulkUpsert(Daily, []IndicatorRow{
+		{Code: "000001", Date: "2026-01-01", RSI: 50, MACD: 0.1},
+		{Code: "000001", Date: "2026-01-02", RSI: 55, MACD: 0.2},
+		{Code: "000001", Date: "2026-01-03", RSI: 60, MACD: 0.3},
+		{Code: "000002", Date: "2026-01-02", RSI: 70, MACD: 0.5},
+	})
+
+	rows, err := dao.GetHistory("000001", Daily, "", "")
+	if err != nil {
+		t.Fatalf("GetHistory() failed: %v", err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("got %d rows, want 3", len(rows))
+	}
+	if rows[0].Date != "2026-01-01" || rows[2].Date != "2026-01-03" {
+		t.Errorf("rows not ordered by date ASC: %s .. %s", rows[0].Date, rows[2].Date)
+	}
+
+	rows, err = dao.GetHistory("000001", Daily, "2026-01-02", "2026-01-02")
+	if err != nil {
+		t.Fatalf("GetHistory() with range failed: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("got %d rows, want 1", len(rows))
+	}
+	if rows[0].RSI != 55 {
+		t.Errorf("RSI = %v, want 55", rows[0].RSI)
+	}
+}
+
+func TestIndicatorsGetLatestDateAll(t *testing.T) {
+	db := setupDB(t)
+	dao := NewIndicatorsDAO(db.DB)
+
+	date, err := dao.GetLatestDateAll(Daily)
+	if err != nil {
+		t.Fatalf("GetLatestDateAll() failed: %v", err)
+	}
+	if date != nil {
+		t.Errorf("expected nil for empty table, got %v", date)
+	}
+
+	dao.BulkUpsert(Daily, []IndicatorRow{
+		{Code: "000001", Date: "2026-01-01", RSI: 50},
+		{Code: "000002", Date: "2026-01-05", RSI: 60},
+		{Code: "000001", Date: "2026-01-03", RSI: 55},
+	})
+
+	date, err = dao.GetLatestDateAll(Daily)
+	if err != nil {
+		t.Fatalf("GetLatestDateAll() failed: %v", err)
+	}
+	if date == nil || *date != "2026-01-05" {
+		t.Errorf("got %v, want 2026-01-05", date)
+	}
+}
+
 func TestIndicatorGetMissing(t *testing.T) {
 	db := setupDB(t)
 	dao := NewIndicatorsDAO(db.DB)

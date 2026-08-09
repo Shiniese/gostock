@@ -19,8 +19,8 @@ func TestComputeAndStore(t *testing.T) {
 		t.Fatalf("BulkUpsert klines failed: %v", err)
 	}
 
-	// Compute and store indicators (full mode)
-	err = CalculateAll(database, period, []string{code}, 5, ModeFull)
+	// Compute and store indicators (full overwrite mode)
+	err = CalculateAll(database, period, []string{code}, 5)
 	if err != nil {
 		t.Fatalf("CalculateAll failed: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestCalculateAll(t *testing.T) {
 	klineDAO.BulkUpsert(period, makeKlineRows("000001", 60))
 	klineDAO.BulkUpsert(period, makeKlineRows("000002", 30))
 
-	err := CalculateAll(database, period, []string{"000001", "000002"}, 5, ModeFull)
+	err := CalculateAll(database, period, []string{"000001", "000002"}, 5)
 	if err != nil {
 		t.Fatalf("CalculateAll failed: %v", err)
 	}
@@ -79,6 +79,53 @@ func TestCalculateAll(t *testing.T) {
 	}
 	if count2 != 30 {
 		t.Errorf("stock 2: expected 30 rows, got %d", count2)
+	}
+}
+
+// TestCalculateAllOverwritesExisting verifies recalculation overwrites
+// previously stored indicator rows (full overwrite, no incremental mode).
+func TestCalculateAllOverwritesExisting(t *testing.T) {
+	database := setupCalcDB(t)
+	period := db.Daily
+	code := "000001"
+
+	klineDAO := db.NewKlineDAO(database.DB)
+	klines := makeKlineRows(code, 60)
+	err := klineDAO.BulkUpsert(period, klines)
+	if err != nil {
+		t.Fatalf("BulkUpsert klines failed: %v", err)
+	}
+
+	indDAO := db.NewIndicatorsDAO(database.DB)
+	err = indDAO.BulkUpsert(period, []db.IndicatorRow{
+		{Code: code, Date: "2026-01-02", RSI: 1, MACD: 999},
+	})
+	if err != nil {
+		t.Fatalf("BulkUpsert stale indicators failed: %v", err)
+	}
+
+	err = CalculateAll(database, period, []string{code}, 5)
+	if err != nil {
+		t.Fatalf("CalculateAll failed: %v", err)
+	}
+
+	row, err := indDAO.GetRow(code, "2026-01-02", period)
+	if err != nil {
+		t.Fatalf("GetRow failed: %v", err)
+	}
+	if row == nil {
+		t.Fatal("expected row to exist")
+	}
+	if row.RSI == 1 || row.MACD == 999 {
+		t.Errorf("stale values not overwritten: RSI=%v MACD=%v", row.RSI, row.MACD)
+	}
+
+	count, err := indDAO.Count(period, code)
+	if err != nil {
+		t.Fatalf("Count failed: %v", err)
+	}
+	if count != int64(len(klines)) {
+		t.Errorf("expected %d indicator rows, got %d", len(klines), count)
 	}
 }
 

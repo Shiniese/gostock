@@ -103,3 +103,7 @@ func (d *Database) Close() {
 		}
 	}
 }
+
+func (d *Database) Path() string {
+	return d.path
+}

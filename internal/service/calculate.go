@@ -9,14 +9,7 @@ import (
 	"github.com/Shiniese/GoStock/internal/indicators"
 )
 
-type CalcMode int
-
-const (
-	ModeIncremental CalcMode = iota
-	ModeFull
-)
-
-func computeAndStore(database *db.Database, code string, period db.Period, full bool) error {
+func computeAndStore(database *db.Database, code string, period db.Period) error {
 	klineDAO := db.NewKlineDAO(database.DB)
 	klines, err := klineDAO.GetKlines(code, period, "", "")
 	if err != nil {
@@ -30,36 +23,15 @@ func computeAndStore(database *db.Database, code string, period db.Period, full 
 	results := indicators.ComputeIndicators(inputs)
 	allRows := resultsToIndicatorRows(code, results)
 
-	if full {
-		indDAO := db.NewIndicatorsDAO(database.DB)
-		return indDAO.BulkUpsert(period, allRows)
-	}
-
 	indDAO := db.NewIndicatorsDAO(database.DB)
-	latestDate, err := indDAO.GetLatestDate(code, period)
-	if err != nil {
-		return fmt.Errorf("get latest indicator date for %s: %w", code, err)
-	}
-	if latestDate == nil {
-		return indDAO.BulkUpsert(period, allRows)
-	}
-	var newRows []db.IndicatorRow
-	for _, r := range allRows {
-		if r.Date > *latestDate {
-			newRows = append(newRows, r)
-		}
-	}
-	if len(newRows) == 0 {
-		return nil
-	}
-	return indDAO.BulkUpsert(period, newRows)
+	return indDAO.BulkUpsert(period, allRows)
 }
 
-func CalculateAll(database *db.Database, period db.Period, codes []string, concurrency int, mode CalcMode) error {
-	return CalculateAllWithProgress(database, period, codes, concurrency, mode, nil)
+func CalculateAll(database *db.Database, period db.Period, codes []string, concurrency int) error {
+	return CalculateAllWithProgress(database, period, codes, concurrency, nil)
 }
 
-func CalculateAllWithProgress(database *db.Database, period db.Period, codes []string, concurrency int, mode CalcMode, progress ProgressFunc) error {
+func CalculateAllWithProgress(database *db.Database, period db.Period, codes []string, concurrency int, progress ProgressFunc) error {
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	errCh := make(chan error, len(codes))
@@ -72,8 +44,7 @@ func CalculateAllWithProgress(database *db.Database, period db.Period, codes []s
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			full := mode == ModeFull
-			if err := computeAndStore(database, c, period, full); err != nil {
+			if err := computeAndStore(database, c, period); err != nil {
 				errCh <- err
 			}
 			cur := int(atomic.AddInt64(&done, 1))

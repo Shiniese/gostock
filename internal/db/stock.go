@@ -43,6 +43,12 @@ func (d *StockDAO) AllCodes() ([]string, error) {
 	return codes, err
 }
 
+func (d *StockDAO) Count() (int64, error) {
+	var count int64
+	err := d.db.Table("stocks").Count(&count).Error
+	return count, err
+}
+
 func (d *StockDAO) BulkUpsert(stocks []Stock) error {
 	if len(stocks) == 0 {
 		return nil

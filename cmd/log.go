@@ -58,6 +58,10 @@ func setVerbose() {
 	logger = newLogger(slog.LevelDebug)
 }
 
+func setQuiet() {
+	logger = newLogger(slog.LevelError)
+}
+
 func logf(format string, args ...interface{}) {
 	logger.Info(fmt.Sprintf(format, args...))
 }

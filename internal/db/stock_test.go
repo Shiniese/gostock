@@ -48,3 +48,27 @@ func TestStockDAOAllCodes(t *testing.T) {
 		t.Fatalf("got %d codes, want 2", len(codes))
 	}
 }
+
+func TestStockCount(t *testing.T) {
+	db := setupDB(t)
+	dao := NewStockDAO(db.DB)
+
+	count, err := dao.Count()
+	if err != nil {
+		t.Fatalf("Count() failed: %v", err)
+	}
+	if count != 0 {
+		t.Errorf("count = %d, want 0", count)
+	}
+
+	dao.Upsert(&Stock{Code: "000001", Name: "A"})
+	dao.Upsert(&Stock{Code: "000002", Name: "B"})
+
+	count, err = dao.Count()
+	if err != nil {
+		t.Fatalf("Count() failed: %v", err)
+	}
+	if count != 2 {
+		t.Errorf("count = %d, want 2", count)
+	}
+}

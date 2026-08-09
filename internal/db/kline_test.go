@@ -9,9 +9,9 @@ func TestPeriodTableName(t *testing.T) {
 		period Period
 		want   string
 	}{
-        {Daily, "kline_daily"},
-        {Weekly, "kline_weekly"},
-        {Monthly, "kline_monthly"},
+		{Daily, "kline_daily"},
+		{Weekly, "kline_weekly"},
+		{Monthly, "kline_monthly"},
 	}
 	for _, tt := range tests {
 		if got := tt.period.KlineTable(); got != tt.want {
@@ -63,6 +63,42 @@ func TestKlineDistinctCodes(t *testing.T) {
 	}
 	if len(codes) != 2 {
 		t.Fatalf("got %d codes, want 2: %v", len(codes), codes)
+	}
+}
+
+func TestKlineCount(t *testing.T) {
+	db := setupDB(t)
+	dao := NewKlineDAO(db.DB)
+
+	count, err := dao.Count(Daily, "")
+	if err != nil {
+		t.Fatalf("Count() failed: %v", err)
+	}
+	if count != 0 {
+		t.Errorf("count = %d, want 0", count)
+	}
+
+	rows := []KlineRow{
+		{Code: "000001", Date: "2026-01-01", Close: 10.0},
+		{Code: "000001", Date: "2026-01-02", Close: 11.0},
+		{Code: "000002", Date: "2026-01-01", Close: 20.0},
+	}
+	dao.BulkUpsert(Daily, rows)
+
+	count, err = dao.Count(Daily, "")
+	if err != nil {
+		t.Fatalf("Count() failed: %v", err)
+	}
+	if count != 3 {
+		t.Errorf("count = %d, want 3", count)
+	}
+
+	count, err = dao.Count(Daily, "000001")
+	if err != nil {
+		t.Fatalf("Count() with code failed: %v", err)
+	}
+	if count != 2 {
+		t.Errorf("count = %d, want 2", count)
 	}
 }
 

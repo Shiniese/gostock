@@ -6,27 +6,35 @@ GoStock 是一个 Go 二进制命令行工具，用于**增量抓取** A 股行�
 
 - Go 版本：1.26
 - 构建：`go build .`（根目录 `main.go` → `cmd/` 包，cobra 官方风格）
-- 测试：`go test ./...` —— **代码库已有 71 个测试（覆盖 db / crawler / indicators / service 各层）**，修改后务必跑通全量测试。注意部分指标使用 `github.com/markcheno/go-talib`，测试期望值与标准 TA-Lib 一致（如 EMA 以 SMA 为种子而非 data[0]）。
+- 测试：`go test ./...` —— **代码库已有 99 个测试（覆盖 db / crawler / indicators / service / cmd 各层）**，修改后务必跑通全量测试。注意部分指标使用 `github.com/markcheno/go-talib`，测试期望值与标准 TA-Lib 一致（如 EMA 以 SMA 为种子而非 data[0]）。
 - 运行：`./gostock --db ./gostock.db <子命令> ...`
 - 校验：`go vet ./...`
 
 ## 近期变更
 
+### 12. Cron 部署 + Agent 工具化改造（命令组重构）
+- **命令重组**：顶层 `update`/`calc`/`screen` 命令已删除，迁移至两大命令组：
+  - `sync` 组（cron/人类用，人类友好输出）：`sync daily`（一键每日：股票列表+K线+指标，内置当日幂等检查）、`sync update`（原 update，去掉 `--market`）、`sync calc`（原 calc）、`sync list-stocks`（原 `update --market` 拆出）
+  - `query` 组（agent 用，默认纯 JSON）：`query stock <code>`（单股快照）、`query kline <code>`（历史序列，`--with-indicators`/`--fields`）、`query screen`（条件选股，`--filter`/`--sort-by`/`--limit`/`--with-name`）、`query info`（元信息，`--period` 可选）
+- **`--quiet` 全局标志**（root）：静默模式，仅错误输出到 stderr，供 cron 使用；成功退出码 0，失败非零
+- **query 输出约定**：stdout 只有 JSON（cobra `SilenceErrors/SilenceUsage` 已启用，错误时输出 `{"error": "..."}` 到 stdout 且退出码非零）；日志/进度条自动禁用
+- **root.go 变更**：flags 注册移到 `init()`（原在 `Execute()` 中，导致测试无法调用 `rootCmd.Execute()`）
+- `internal/service/query.go`（新增）：`GetStockSnapshot` / `GetKlineHistory`（limit 默认 30、fields 过滤、NaN→null）/ `ScreenJSON` / `BuildCandidates`（原 cmd/screen.go 并发筛选逻辑下沉，`IndicatorSnapshot` 新增 `BuyScore` 字段）/ `GetDBInfo` / `indicatorFieldsMap`（92 指标字段 snake_case 映射，NaN/Inf→null）
+- `internal/db/` 新增 DAO 方法：`IndicatorsDAO.GetHistory` / `GetLatestDateAll`、`KlineDAO.Count`、`StockDAO.Count`、`SyncLogDAO.HasSuccessToday`（当日幂等检查）/ `LatestFinishedAt`、`Database.Path()`（`GetDBInfo` 需要文件大小）
+
 ### 1. K线拉取默认近 3 年
 - `internal/service/fetch.go` 新增 `ThreeYearsAgo()` / `DefaultStartDate()`，新股票默认起始日期为 3 年前（`20060102` 格式），而非 `20000101`
 - 已有数据的股票仍从 `NextDay(latestDate)` 增量拉取
 
-### 2. calc 两种计算模式
-- `internal/service/calculate.go` 定义 `CalcMode` 类型：
-  - `ModeIncremental`（默认）：读取全部K线，计算全部指标，仅 upsert `date > 最新指标日期` 的行
-  - `ModeFull`（`--full`）：读取全部K线，计算全部指标，全量 upsert 覆盖
-- `computeAndStore(database, code, period, full bool)` 合并处理两种模式
-- CLI `calc --all` 选择全部股票，`--full` 切换为全量覆盖模式
-- `./gostock calc --help` 有详细模式说明
+### 2. calc 单一全量覆盖模式（原两种模式已合并）
+- `internal/service/calculate.go` 已删除 `CalcMode` 类型及 `ModeIncremental`/`ModeFull`（原增补模式为省计算量，后因增补容易漏算且指标一致性要求全量，决定只保留全量）
+- `computeAndStore(database, code, period)`：读取全部K线，计算全部指标，全量 upsert 覆盖
+- `CalculateAll(database, period, codes, concurrency)` / `CalculateAllWithProgress(..., progress)` 不再接收 mode 参数
+- CLI `sync calc --all` 选择全部股票；`--full` 标志已删除
 
 ### 3. sync_log 实现
 - `internal/db/sync_log.go`：`SyncLogEntry` / `SyncLogDAO`（`Insert` / `Recent`），时间戳使用 `datetime('now','localtime')`
-- CLI 层 `cmd/update.go` 新增 `logSync()` 辅助函数，update / calc 命令完成后自动记录 sync_log（状态 success / failure，含错误消息）
+- CLI 层 `cmd/sync.go` 新增 `logSync()` 辅助函数，sync daily / sync update / sync calc 命令完成后自动记录 sync_log（状态 success / failure，含错误消息）
 
 ### 4. stocks 表 industry / market 实现
 - `internal/crawler/model.go`：`Stock` 新增 `Industry string \`json:"f100"\``（ API `f100` 字段）
@@ -35,9 +43,7 @@ GoStock 是一个 Go 二进制命令行工具，用于**增量抓取** A 股行�
 - `area` 字段：schema 和 `db.Stock` 中已删除。行情列表 API 不返回地域数据
 
 ### 5. CLI calc 参数变更
-- 新增 `--full` 标志（`cmd/calc.go`）：全量覆盖重算
-- `--all` 标志描述改为"计算所有已有数据的股票（读取全部K线，仅增补新指标行）"
-- `--full` 标志描述："全量覆盖重算（读取全部K线，覆盖写入所有指标行）"
+- `--full` 标志已删除：calc 仅保留全量覆盖，`--all` 标志描述改为"计算所有已有数据的股票（读取全部K线，全量覆盖写入所有指标行）"
 
 ### 6. CLI 目录迁移至 cobra 官方风格
 - `internal/cli/*` 整体迁移到 `cmd/`（package `cli` → `cmd`），与 `cobra-cli init` 生成的结构一致
@@ -88,11 +94,11 @@ cmd/  →  service/  →  db/         （自底向上）
 
 ### cmd/
 CLI 层，使用 `spf13/cobra`，与官方 `cobra-cli init` 风格一致。
-- `root.go`：根命令定义 + 全局参数（`--db`、`--verbose`、`--concurrency`、`--no-progress`）
+- `root.go`：根命令定义 + 全局参数（`--db`、`--verbose`、`--concurrency`、`--no-progress`、`--quiet`），flags 在 `init()` 注册
 - `initdb.go`：`init-db` 子命令
-- `update.go`：`update` 子命令（`--codes`/`--all`/`--market`/`--period`），自动记录 sync_log
-- `calc.go`：`calc` 子命令（`--codes`/`--all`/`--period`/`--full`）
-- `screen.go`：`screen` 子命令（`--filter` 重复参数 + `--period`），支持并发筛选
+- `sync.go`：`sync` 命令组（cron/人类用）：`daily`（一键每日，幂等）/`update`（增量抓取 K 线，`--codes`/`--all`/`--from`/`--adjust`）/`calc`（全量覆盖计算指标，`--codes`/`--all`）/`list-stocks`，自动记录 sync_log
+- `query.go`：`query` 命令组（agent 用，纯 JSON）：`stock`/`kline`/`screen`/`info`
+- `render.go`：`renderCandidates`（screen/strategy 共用输出）
 - `export.go`：`export` 子命令（`--codes`/`--format`/`--output`/`--with-indicators`/`--from`/`--to`）
 - `strategy.go`：`strategy` 管理，包含 `save`/`load`/`list`/`delete`/`run` 子子命令，`run` 支持并发筛选
 - `log.go`：slog 结构化日志封装，支持 `--verbose` 时输出 Debug 级别
@@ -104,7 +110,7 @@ Handler 只做参数解析→调用 service→格式化输出，业务逻辑放�
 业务逻辑层：
 - `screen.go`：`ScreenFilter`（17 个筛选条件）、`ParseFilters`、`Screen`、`Candidate`
 - `export.go`：`BuildExportRows`、`WriteCSV`、`WriteJSON`、`ExportRow`
-- `calculate.go`：`CalcMode`（`ModeIncremental`/`ModeFull`）、`computeAndStore`（合并处理增补/全量）、`CalculateAll`（多只并发计算）
+- `calculate.go`：`computeAndStore`（读取全部K线，全量覆盖写入所有指标行）、`CalculateAll` / `CalculateAllWithProgress`（多只并发计算）
 - `fetch.go`：`SyncStockList`（全量市场列表同步）、`FetchAndStoreBatch`（增量 K 线拉取+落库）、`IsTradableAShare`、`FilterTradableStocks`、`CrawlerKlineToRow`
 
 ### internal/db/
@@ -114,7 +120,7 @@ Handler 只做参数解析→调用 service→格式化输出，业务逻辑放�
 - `indicator.go`：`IndicatorRow`（92 字段，列名用 GORM tag 显式指定）、`IndicatorsDAO`（`BulkUpsert`/`Count`/`GetRow`/`GetLatestWithPrev`/`DistinctCodes`/`GetLatestDate`）
 - `stock.go`：`Stock`、`StockDAO`（`Upsert`/`Get`/`AllCodes`/`BulkUpsert`）
 - `strategy.go`：`Strategy`、`StrategyDAO`（`Save`/`Get`/`List`/`Delete`），Filters 序列化为 JSON 字符串存储
-- `sync_log.go`：`SyncLogEntry`、`SyncLogDAO`（`Insert`/`Recent`），时间戳使用 `datetime('now','localtime')`。CLI 层的 `update`/`calc` 命令自动记录
+- `sync_log.go`：`SyncLogEntry`、`SyncLogDAO`（`Insert`/`Recent`），时间戳使用 `datetime('now','localtime')`。CLI 层的 `sync daily`/`sync update`/`sync calc` 命令自动记录
 
 ### internal/crawler/
 爬虫层（ HTTP API）：
@@ -153,7 +159,7 @@ Handler 只做参数解析→调用 service→格式化输出，业务逻辑放�
 - **SQLite 变量限制**：SQLite 单条 INSERT 最多 999 个绑定变量。`IndicatorRow` 有 ~96 字段，所有 `BulkUpsert` 使用 GORM 的 `CreateInBatches` 分批写入（indicator 每批 10 行、kline 每批 50 行、stock 每批 100 行）。
 - **`GetLatestDate` NULL 处理**：`MAX(date)` 在无数据时返回 NULL，`Scan` 目标使用 `*string`（而非 `string`）以正确映射 NULL → nil。
 - **测试有残余依赖**：`database/sql` 和 `math` 在 `strategy.go` 和 `indicators/helper.go` 等文件中被间接引入，如果新增测试需要确保 import 不遗漏。
-- **CLI `update` 默认使用 `AdjustQfq`**（`--adjust` 支持 none/qfq/hfq，见第 10 条近期变更）。注意不同复权类型的数据混存在同一张表中，切换复权前建议清空对应表。
+- **CLI `sync update` 默认使用 `AdjustQfq`**（`--adjust` 支持 none/qfq/hfq，见第 10 条近期变更）。注意不同复权类型的数据混存在同一张表中，切换复权前建议清空对应表。
 - **指标对齐陷阱**：RSI / DMI（PDI/MDI/ADX/ADXR）/ OBV / SAR 四个指标为东方财富/通达信公式（见近期变更第 11 条）。RSI、SAR 及 KDJ 的 `STOCH` 不能回退为 talib 实现（`talib.Rsi`/`Sar`/`Stoch` 与官网结果不一致）；DMI、OBV 已用 talib 原语组合实现且数值与手写版一致，但**不要**替换为 `talib.PlusDI`/`MinusDI`/`Obv`（未做 EM 对齐：Wilder 平滑 ≠ SUM14、首日 = VOL[0] ≠ 0）。若修改这些算法，必须同步更新 `indicators_em_test.go` 中的手工推导断言和 `golden_expected_test.go` 基准。
 
 ## 测试策略
@@ -161,4 +167,4 @@ Handler 只做参数解析→调用 service→格式化输出，业务逻辑放�
 - 单元测试：DB DAO 用 `:memory:` SQLite，覆盖 CRUD + upsert + schema idempotency
 - service 层用内存 DB + fixture 数据，覆盖选股过滤、导出格式、计算编排
 - crawler 层以 JSON 解析反序列化测试为主，HTTP 集成依赖真实 API
-- 当前共 71 个测试，全部通过：`go test ./...`
+- 当前共 99 个测试，全部通过：`go test ./...`

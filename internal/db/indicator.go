@@ -134,6 +134,23 @@ func (d *IndicatorsDAO) GetRow(code, date string, period Period) (*IndicatorRow,
 	return &row, nil
 }
 
+func (d *IndicatorsDAO) GetHistory(code string, period Period, from, to string) ([]IndicatorRow, error) {
+	query := d.db.Table(period.IndicatorsTable()).
+		Where("code = ?", code).
+		Order("date ASC")
+
+	if from != "" {
+		query = query.Where("date >= ?", from)
+	}
+	if to != "" {
+		query = query.Where("date <= ?", to)
+	}
+
+	var rows []IndicatorRow
+	err := query.Find(&rows).Error
+	return rows, err
+}
+
 func (d *IndicatorsDAO) DistinctCodes(period Period) ([]string, error) {
 	var codes []string
 	err := d.db.Table(period.IndicatorsTable()).
@@ -184,6 +201,18 @@ func (d *IndicatorsDAO) GetLatestDate(code string, period Period) (*string, erro
 	err := d.db.Table(period.IndicatorsTable()).
 		Select("MAX(date)").
 		Where("code = ?", code).
+		Row().
+		Scan(&date)
+	if err != nil {
+		return nil, err
+	}
+	return date, nil
+}
+
+func (d *IndicatorsDAO) GetLatestDateAll(period Period) (*string, error) {
+	var date *string
+	err := d.db.Table(period.IndicatorsTable()).
+		Select("MAX(date)").
 		Row().
 		Scan(&date)
 	if err != nil {

@@ -8,38 +8,39 @@ import (
 
 // ScreenFilter represents all screening conditions (AND logic).
 type ScreenFilter struct {
-	RSIBelow        *float64
-	RSIAbove        *float64
-	MACDGoldenCross bool
-	MACDDeathCross  bool
-	MACDHAbove      *float64
-	MACDHBelow      *float64
-	BOLLTouchUB     bool
-	BOLLTouchLB     bool
-	KDJGoldenCross  bool
-	KDJDeathCross   bool
-	CCICrossAbove   *float64
-	CCICrossBelow   *float64
-	CloseAboveMA20  bool
-	CloseBelowMA20  bool
+	RSIBelow         *float64
+	RSIAbove         *float64
+	MACDGoldenCross  bool
+	MACDDeathCross   bool
+	MACDHAbove       *float64
+	MACDHBelow       *float64
+	BOLLTouchUB      bool
+	BOLLTouchLB      bool
+	KDJGoldenCross   bool
+	KDJDeathCross    bool
+	CCICrossAbove    *float64
+	CCICrossBelow    *float64
+	CloseAboveMA20   bool
+	CloseBelowMA20   bool
 	VolumeRatioAbove *float64
-	ChangePctAbove  *float64
-	ChangePctBelow  *float64
+	ChangePctAbove   *float64
+	ChangePctBelow   *float64
 }
 
 type IndicatorSnapshot struct {
-	MACD   float64
-	MACDS  float64
-	MACDH  float64
-	KDJK   float64
-	KDJD   float64
-	KDJJ   float64
-	RSI    float64
-	CCI    float64
-	BOLLUB float64
-	BOLLLB float64
-	MA20   float64
-	VOL5   float64
+	MACD     float64
+	MACDS    float64
+	MACDH    float64
+	KDJK     float64
+	KDJD     float64
+	KDJJ     float64
+	RSI      float64
+	CCI      float64
+	BOLLUB   float64
+	BOLLLB   float64
+	MA20     float64
+	VOL5     float64
+	BuyScore int
 }
 
 type KlineSnapshot struct {
@@ -49,11 +50,11 @@ type KlineSnapshot struct {
 }
 
 type Candidate struct {
-	Code       string
-	Date       string
-	Cur        IndicatorSnapshot
-	Prev       *IndicatorSnapshot
-	Kline      KlineSnapshot
+	Code  string
+	Date  string
+	Cur   IndicatorSnapshot
+	Prev  *IndicatorSnapshot
+	Kline KlineSnapshot
 }
 
 // ParseFilters parses CLI filter strings into a ScreenFilter.

@@ -70,6 +70,32 @@ func TestInitSchemaIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestDatabasePath(t *testing.T) {
+	mem, err := OpenInMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mem.Path() != "" {
+		t.Errorf("in-memory Path() = %q, want empty", mem.Path())
+	}
+
+	dir, err := os.MkdirTemp("", "gostock-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+
+	path := filepath.Join(dir, "test.db")
+	fdb, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fdb.Close()
+	if fdb.Path() != path {
+		t.Errorf("file Path() = %q, want %q", fdb.Path(), path)
+	}
+}
+
 func TestOpenWithFile(t *testing.T) {
 	dir, err := os.MkdirTemp("", "gostock-test")
 	if err != nil {

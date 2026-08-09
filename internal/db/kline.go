@@ -124,6 +124,16 @@ func (d *KlineDAO) GetLatestDate(code string, period Period) (*string, error) {
 	return date, nil
 }
 
+func (d *KlineDAO) Count(period Period, code string) (int64, error) {
+	var count int64
+	query := d.db.Table(period.KlineTable())
+	if code != "" {
+		query = query.Where("code = ?", code)
+	}
+	err := query.Count(&count).Error
+	return count, err
+}
+
 func NextDay(date string) string {
 	t, err := time.Parse("2006-01-02", date)
 	if err != nil {
