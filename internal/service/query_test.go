@@ -190,7 +190,7 @@ func TestScreenJSON(t *testing.T) {
 		t.Fatalf("BulkUpsert indicators failed: %v", err)
 	}
 
-	result, err := ScreenJSON(database, db.Daily, []string{"rsi_below=30"}, "", 0, true)
+	result, err := ScreenJSON(database, db.Daily, "rsi < 30", "", 0, true, nil)
 	if err != nil {
 		t.Fatalf("ScreenJSON() failed: %v", err)
 	}
@@ -203,17 +203,18 @@ func TestScreenJSON(t *testing.T) {
 	if len(result.Candidates) != 1 {
 		t.Fatalf("got %d candidates, want 1", len(result.Candidates))
 	}
-	if result.Candidates[0].Code != "000002" {
-		t.Errorf("candidate code = %q, want 000002", result.Candidates[0].Code)
+	row := result.Candidates[0]
+	if row["code"] != "000002" {
+		t.Errorf("candidate code = %v, want 000002", row["code"])
 	}
-	if result.Candidates[0].RSI != 25 {
-		t.Errorf("candidate RSI = %v, want 25", result.Candidates[0].RSI)
+	if _, ok := row["name"]; ok {
+		t.Errorf("candidate should have no name (not in stocks table), got %v", row["name"])
 	}
-	if result.Candidates[0].BuyScore != 4 {
-		t.Errorf("candidate BuyScore = %d, want 4", result.Candidates[0].BuyScore)
+	if _, ok := row["rsi"]; ok {
+		t.Errorf("default fields should not include rsi, got %v", row["rsi"])
 	}
-	if result.Candidates[0].Name != "" {
-		t.Errorf("candidate Name = %q, want empty (not in stocks table)", result.Candidates[0].Name)
+	if _, ok := row["close"]; !ok {
+		t.Errorf("default fields should include close, got %v", row)
 	}
 }
 
@@ -235,7 +236,7 @@ func TestScreenJSONSortAndLimit(t *testing.T) {
 		t.Fatalf("BulkUpsert indicators failed: %v", err)
 	}
 
-	result, err := ScreenJSON(database, db.Daily, []string{"rsi_below=80"}, "rsi", 1, false)
+	result, err := ScreenJSON(database, db.Daily, "rsi < 80", "rsi", 1, false, nil)
 	if err != nil {
 		t.Fatalf("ScreenJSON() failed: %v", err)
 	}
@@ -245,8 +246,8 @@ func TestScreenJSONSortAndLimit(t *testing.T) {
 	if len(result.Candidates) != 1 {
 		t.Fatalf("got %d candidates, want 1 (limited)", len(result.Candidates))
 	}
-	if result.Candidates[0].Code != "000002" {
-		t.Errorf("candidate code = %q, want 000002 (lowest RSI first)", result.Candidates[0].Code)
+	if result.Candidates[0]["code"] != "000002" {
+		t.Errorf("candidate code = %v, want 000002 (lowest RSI first)", result.Candidates[0]["code"])
 	}
 }
 

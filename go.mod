@@ -3,10 +3,13 @@ module github.com/Shiniese/GoStock
 go 1.26.4
 
 require (
+	github.com/expr-lang/expr v1.17.8
 	github.com/glebarez/sqlite v1.11.0
 	github.com/markcheno/go-talib v0.0.0-20260617004048-4ff5e103edd9
+	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/spf13/cobra v1.10.2
 	github.com/toon-format/toon-go v0.0.0-20251202084852-7ca0e27c4e8c
+	gopkg.in/yaml.v3 v3.0.1
 	gorm.io/gorm v1.31.2
 )
 

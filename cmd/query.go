@@ -119,10 +119,11 @@ var queryKlineCmd = &cobra.Command{
 }
 
 var (
-	screenFilters  []string
-	screenSortBy   string
-	screenLimit    int
-	screenWithName bool
+	screenFilterExpr string
+	screenSortBy     string
+	screenLimit      int
+	screenWithName   bool
+	screenFields     string
 )
 
 var queryScreenCmd = &cobra.Command{
@@ -135,8 +136,8 @@ var queryScreenCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if len(screenFilters) == 0 {
-			return fmt.Errorf("请指定至少一个 --filter 条件")
+		if strings.TrimSpace(screenFilterExpr) == "" {
+			return fmt.Errorf("请指定 --filter 表达式（如 rsi < 30 && ma5 > ma10）")
 		}
 
 		database, err := db.Open(dbPath)
@@ -148,7 +149,11 @@ var queryScreenCmd = &cobra.Command{
 			return err
 		}
 
-		result, err := service.ScreenJSON(database, period, screenFilters, screenSortBy, screenLimit, screenWithName)
+		var fields []string
+		if screenFields != "" {
+			fields = strings.Split(screenFields, ",")
+		}
+		result, err := service.ScreenJSON(database, period, screenFilterExpr, screenSortBy, screenLimit, screenWithName, fields)
 		if err != nil {
 			writeQueryError(cmd.OutOrStdout(), queryFormat, err)
 			return err
@@ -209,10 +214,11 @@ func init() {
 	queryCmd.AddCommand(queryKlineCmd)
 
 	queryScreenCmd.Flags().StringVarP(&queryPeriod, "period", "p", "daily", "时间周期 (daily/weekly/monthly)")
-	queryScreenCmd.Flags().StringSliceVarP(&screenFilters, "filter", "f", nil, "筛选条件 (可重复，如 --filter rsi_below=30)")
-	queryScreenCmd.Flags().StringVar(&screenSortBy, "sort-by", "", "按字段排序 (rsi/macd/cci/close/change_pct/volume/ma20/buy_score)")
+	queryScreenCmd.Flags().StringVarP(&screenFilterExpr, "filter", "f", "", "筛选表达式 (如 'rsi < 30 && ma5 > ma10')")
+	queryScreenCmd.Flags().StringVar(&screenSortBy, "sort-by", "", "按字段排序 (如 rsi/ma5/macd/obv/close/volume/buy_score，支持全部指标与K线字段)")
 	queryScreenCmd.Flags().IntVar(&screenLimit, "limit", 0, "限制返回数量 (0 表示不限制)")
 	queryScreenCmd.Flags().BoolVar(&screenWithName, "with-name", true, "附带股票名称")
+	queryScreenCmd.Flags().StringVar(&screenFields, "fields", "", "仅返回指定字段（逗号分隔，默认K线字段）")
 	queryCmd.AddCommand(queryScreenCmd)
 
 	queryInfoCmd.Flags().StringVarP(&infoPeriod, "period", "p", "", "时间周期 (daily/weekly/monthly，默认全部)")

@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/Shiniese/GoStock/internal/db"
+	sexpr "github.com/Shiniese/GoStock/internal/service/expr"
 )
 
 const defaultQueryConcurrency = 10
@@ -140,35 +141,24 @@ func GetKlineHistory(database *db.Database, code string, period db.Period, from,
 	return hist, nil
 }
 
-// CandidateOut is one screening result row for JSON output.
-type CandidateOut struct {
-	Code      string  `json:"code" toon:"code"`
-	Name      string  `json:"name,omitempty" toon:"name,omitempty"`
-	Date      string  `json:"date" toon:"date"`
-	Close     float64 `json:"close" toon:"close"`
-	ChangePct float64 `json:"change_pct" toon:"change_pct"`
-	Volume    float64 `json:"volume" toon:"volume"`
-	MACD      float64 `json:"macd" toon:"macd"`
-	RSI       float64 `json:"rsi" toon:"rsi"`
-	KDJK      float64 `json:"kdjk" toon:"kdjk"`
-	CCI       float64 `json:"cci" toon:"cci"`
-	MA20      float64 `json:"ma20" toon:"ma20"`
-	BuyScore  int     `json:"buy_score" toon:"buy_score"`
-	Advice    string  `json:"advice" toon:"advice"`
-}
-
-// ScreenResult is the structured screening result.
+// ScreenResult is the structured screening result. Candidate rows are maps
+// whose keys follow the resolved fields (default: kline fields).
 type ScreenResult struct {
-	Period       string         `json:"period" toon:"period"`
-	Date         string         `json:"date" toon:"date"`
-	TotalScanned int            `json:"total_scanned" toon:"total_scanned"`
-	Matched      int            `json:"matched" toon:"matched"`
-	Candidates   []CandidateOut `json:"candidates" toon:"candidates"`
+	Period       string                      `json:"period" toon:"period"`
+	Date         string                      `json:"date" toon:"date"`
+	TotalScanned int                         `json:"total_scanned" toon:"total_scanned"`
+	Matched      int                         `json:"matched" toon:"matched"`
+	Candidates   []map[string]interface{}    `json:"candidates" toon:"candidates"`
 }
 
 // ScreenJSON runs the screener over all stocks and returns a structured result.
-func ScreenJSON(database *db.Database, period db.Period, filters []string, sortBy string, limit int, withName bool) (*ScreenResult, error) {
-	filter := ParseFilters(filters)
+// fields selects output columns; empty means kline fields only (code/date always included).
+func ScreenJSON(database *db.Database, period db.Period, exprStr string, sortBy string, limit int, withName bool, fields []string) (*ScreenResult, error) {
+	engine := sexpr.NewEngine()
+	program, err := engine.Compile(exprStr)
+	if err != nil {
+		return nil, fmt.Errorf("表达式编译失败: %w", err)
+	}
 
 	indDAO := db.NewIndicatorsDAO(database.DB)
 	codes, err := indDAO.DistinctCodes(period)
@@ -181,7 +171,10 @@ func ScreenJSON(database *db.Database, period db.Period, filters []string, sortB
 		return nil, err
 	}
 
-	result := Screen(candidates, &filter)
+	result, err := ScreenByExpr(candidates, program, engine)
+	if err != nil {
+		return nil, err
+	}
 	matched := len(result)
 	if sortBy != "" {
 		SortCandidates(result, sortBy)
@@ -194,33 +187,21 @@ func ScreenJSON(database *db.Database, period db.Period, filters []string, sortB
 		Period:       periodName(period),
 		TotalScanned: len(candidates),
 		Matched:      matched,
-		Candidates:   make([]CandidateOut, 0, len(result)),
+		Candidates:   make([]map[string]interface{}, 0, len(result)),
 	}
 	if len(candidates) > 0 {
 		out.Date = candidates[0].Date
 	}
 	for i := range result {
 		c := &result[i]
-		co := CandidateOut{
-			Code:      c.Code,
-			Date:      c.Date,
-			Close:     c.Kline.Close,
-			ChangePct: c.Kline.ChangePct,
-			Volume:    c.Kline.Volume,
-			MACD:      c.Cur.MACD,
-			RSI:       c.Cur.RSI,
-			KDJK:      c.Cur.KDJK,
-			CCI:       c.Cur.CCI,
-			MA20:      c.Cur.MA20,
-			BuyScore:  int(c.Cur.BuyScore),
-		}
+		row := candidateMap(c, fields)
 		if withName {
 			stockDAO := db.NewStockDAO(database.DB)
 			if s, err := stockDAO.Get(c.Code); err == nil && s != nil {
-				co.Name = s.Name
+				row["name"] = s.Name
 			}
 		}
-		out.Candidates = append(out.Candidates, co)
+		out.Candidates = append(out.Candidates, row)
 	}
 	return out, nil
 }
@@ -256,27 +237,11 @@ func BuildCandidates(database *db.Database, period db.Period, codes []string, co
 			lastKline := klines[len(klines)-1]
 
 			cand := Candidate{
-				Code: c,
-				Date: cur.Date,
-				Cur: IndicatorSnapshot{
-					MACD: cur.MACD, MACDS: cur.MACDS, MACDH: cur.MACDH,
-					KDJK: cur.KDJK, KDJD: cur.KDJD, KDJJ: cur.KDJJ,
-					RSI: cur.RSI, CCI: cur.CCI,
-					BOLLUB: cur.BOLLUB, BOLLLB: cur.BOLLLB,
-					MA20: cur.MA20, VOL5: cur.VOL5,
-					BuyScore: cur.BuyScore,
-				},
-				Kline: KlineSnapshot{
-					Close: lastKline.Close, Volume: lastKline.Volume,
-					ChangePct: lastKline.ChangePct,
-				},
-			}
-			if prev != nil {
-				cand.Prev = &IndicatorSnapshot{
-					MACD: prev.MACD, MACDS: prev.MACDS,
-					KDJK: prev.KDJK, KDJD: prev.KDJD,
-					CCI: prev.CCI,
-				}
+				Code:  c,
+				Date:  cur.Date,
+				Cur:   cur,
+				Prev:  prev,
+				Kline: &lastKline,
 			}
 
 			mu.Lock()

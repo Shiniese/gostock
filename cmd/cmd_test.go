@@ -123,7 +123,7 @@ func TestQueryKlineTOON(t *testing.T) {
 func TestQueryScreenTOON(t *testing.T) {
 	path := cmdTestDB(t)
 
-	out, err := runCmd(t, "--db", path, "query", "screen", "--filter", "rsi_below=30")
+	out, err := runCmd(t, "--db", path, "query", "screen", "--filter", "rsi < 30")
 	if err != nil {
 		t.Fatalf("query screen failed: %v (output: %s)", err, out)
 	}
@@ -223,6 +223,143 @@ func TestQueryHelpListsCommands(t *testing.T) {
 		if !bytes.Contains([]byte(out), []byte(name)) {
 			t.Errorf("query --help should mention %q", name)
 		}
+	}
+}
+
+func TestQueryScreenFields(t *testing.T) {
+	path := cmdTestDB(t)
+
+	out, err := runCmd(t, "--db", path, "query", "screen", "--filter", "rsi < 30", "--fields", "rsi,close", "--with-name", "false", "--format", "toon")
+	if err != nil {
+		t.Fatalf("query screen --fields failed: %v (output: %s)", err, out)
+	}
+
+	dec, err := toon.Decode([]byte(out))
+	if err != nil {
+		t.Fatalf("stdout is not valid TOON: %v\n%s", err, out)
+	}
+	result := dec.(map[string]any)
+	rows := result["candidates"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("got %d candidates, want 1", len(rows))
+	}
+	row := rows[0].(map[string]any)
+	if row["rsi"] != float64(28) {
+		t.Errorf("rsi = %v, want 28", row["rsi"])
+	}
+	if row["close"] != float64(12.9) {
+		t.Errorf("close = %v, want 12.9", row["close"])
+	}
+	if _, ok := row["volume"]; ok {
+		t.Errorf("fields filter should exclude volume, got %v", row["volume"])
+	}
+}
+
+func TestStrategyRunFields(t *testing.T) {
+	path := cmdTestDB(t)
+
+	out, err := runCmd(t, "--db", path, "strategy", "save",
+		"--name", "rsi_screen", "--desc", "超卖", "--expr", "rsi < 30")
+	if err != nil {
+		t.Fatalf("strategy save failed: %v (output: %s)", err, out)
+	}
+
+	out, err = runCmd(t, "--db", path, "strategy", "run", "--name", "rsi_screen",
+		"--output", "json", "--fields", "rsi,macd")
+	if err != nil {
+		t.Fatalf("strategy run --fields failed: %v (output: %s)", err, out)
+	}
+	var rows []map[string]interface{}
+	if err := json.Unmarshal([]byte(out), &rows); err != nil {
+		t.Fatalf("strategy run output is not valid JSON: %v\n%s", err, out)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("got %d rows, want 1", len(rows))
+	}
+	if _, ok := rows[0]["rsi"]; !ok {
+		t.Errorf("row should contain rsi, got %v", rows[0])
+	}
+	if _, ok := rows[0]["macd"]; !ok {
+		t.Errorf("row should contain macd, got %v", rows[0])
+	}
+	if _, ok := rows[0]["volume"]; ok {
+		t.Errorf("fields filter should exclude volume, got %v", rows[0])
+	}
+}
+
+func TestStrategySaveRunExpr(t *testing.T) {
+	path := cmdTestDB(t)
+
+	out, err := runCmd(t, "--db", path, "strategy", "save",
+		"--name", "rsi_screen", "--desc", "超卖", "--expr", "rsi < 30")
+	if err != nil {
+		t.Fatalf("strategy save failed: %v (output: %s)", err, out)
+	}
+
+	out, err = runCmd(t, "--db", path, "strategy", "run", "--name", "rsi_screen", "--output", "toon")
+	if err != nil {
+		t.Fatalf("strategy run failed: %v (output: %s)", err, out)
+	}
+	dec, err := toon.Decode([]byte(out))
+	if err != nil {
+		t.Fatalf("strategy run output is not valid TOON: %v\n%s", err, out)
+	}
+	rows, ok := dec.([]any)
+	if !ok || len(rows) != 1 {
+		t.Fatalf("expected 1 result row, got: %#v", dec)
+	}
+}
+
+func TestStrategySaveInvalidExpr(t *testing.T) {
+	path := cmdTestDB(t)
+
+	_, err := runCmd(t, "--db", path, "strategy", "save",
+		"--name", "bad", "--expr", "nonexistent_field > 5")
+	if err == nil {
+		t.Fatal("strategy save with invalid expr should fail")
+	}
+}
+
+func TestStrategyImportExport(t *testing.T) {
+	path := cmdTestDB(t)
+	yamlFile := filepath.Join(t.TempDir(), "strategies.yaml")
+	if err := os.WriteFile(yamlFile, []byte(`
+strategies:
+  - name: imp1
+    description: 导入测试
+    expr: rsi < 30
+  - name: imp2
+    expr: macd > macd_signal
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := runCmd(t, "--db", path, "strategy", "import", yamlFile)
+	if err != nil {
+		t.Fatalf("strategy import failed: %v (output: %s)", err, out)
+	}
+
+	outFile := filepath.Join(t.TempDir(), "exported.toml")
+	out, err = runCmd(t, "--db", path, "strategy", "export", "--output", outFile)
+	if err != nil {
+		t.Fatalf("strategy export failed: %v (output: %s)", err, out)
+	}
+	data, err := os.ReadFile(outFile)
+	if err != nil {
+		t.Fatalf("exported file not found: %v", err)
+	}
+	for _, want := range []string{"imp1", "imp2", "rsi < 30", "macd > macd_signal"} {
+		if !bytes.Contains(data, []byte(want)) {
+			t.Errorf("exported file missing %q:\n%s", want, string(data))
+		}
+	}
+
+	out, err = runCmd(t, "--db", path, "strategy", "list")
+	if err != nil {
+		t.Fatalf("strategy list failed: %v (output: %s)", err, out)
+	}
+	if !bytes.Contains([]byte(out), []byte("imp1")) || !bytes.Contains([]byte(out), []byte("imp2")) {
+		t.Errorf("strategy list should contain imported strategies, got: %s", out)
 	}
 }
 

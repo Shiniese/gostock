@@ -6,7 +6,7 @@ GoStock 是一个 Go 二进制命令行工具，用于**增量抓取** A 股行�
 
 - Go 版本：1.26
 - 构建：`go build .`（根目录 `main.go` → `cmd/` 包，cobra 官方风格）
-- 测试：`go test ./...` —— **代码库已有 103 个测试（覆盖 db / crawler / indicators / service / cmd 各层）**，修改后务必跑通全量测试。注意部分指标使用 `github.com/markcheno/go-talib`，测试期望值与标准 TA-Lib 一致（如 EMA 以 SMA 为种子而非 data[0]）。
+- 测试：`go test ./...` —— **代码库已有 133 个测试（覆盖 db / crawler / indicators / service / expr / cmd 各层）**，修改后务必跑通全量测试。注意部分指标使用 `github.com/markcheno/go-talib`，测试期望值与标准 TA-Lib 一致（如 EMA 以 SMA 为种子而非 data[0]）。
 - 运行：`./gostock --db ./gostock.db <子命令> ...`
 - 校验：`go vet ./...`
 
@@ -89,6 +89,19 @@ TOON（Token-Oriented Object Notation）是紧凑序列化格式，面向 LLM �
 - **`strategy run --output`**：新增 `toon` 选项，默认由 `table` 改为 `toon`（`renderCandidates` 增加 toon 分支 → `WriteScreenTOON`）
 - **service 层**：`internal/service/query.go` 的 6 个输出 struct（`StockSnapshot`/`KlineHistory`/`CandidateOut`/`ScreenResult`/`PeriodInfo`/`DBInfo`）补充 `toon` struct tag；`export.go` 重构出 `exportRowMaps`、`screen_output.go` 重构出 `candidateMaps` 供 JSON/TOON 双写共用
 - **注意**：toon 库不读取 `json` tag（缺 `toon` tag 时用 Go 字段名），新增输出 struct 必须成对维护 `json`+`toon` tag；`toon.Marshal` 输出不带结尾换行（与 `json.Encoder` 不同），所有 Writer 已手动补 `\n`；NaN/Inf 由 toon 编码为 `null`（JSON 会报错，TOON 更健壮）
+
+### 14. expr 表达式选股 + 策略文件导入导出
+- **表达式引擎**（`internal/service/expr/`）：接入 `github.com/expr-lang/expr`，`--filter` 支持任意字段比较/算术/逻辑/`prev.` 前缀引用前一日/`cross_up()`/`cross_down()` 函数；`Engine` 带编译缓存，`BuildEnv` 处理 NaN/Inf→0、prev 缺失零值化
+- **screen 重构**：`internal/service/screen.go` 删除 `ScreenFilter`/`ParseFilters` 固定 17 条件，改为 `ScreenByExpr(candidates, program, engine)`；`Candidate` 持有 `Cur`/`Prev` 完整 `IndicatorRow` + `Kline`，输出字段全量可选
+- **strategy**：`db.Strategy` 存 `FilterExpr`（删除 `Filters` JSON）；`internal/service/strategy_file.go` 新增 `ImportStrategiesFromFile`/`ExportStrategiesToFile`，按扩展名自动识别 YAML/TOML/JSON，同名 upsert、空表达式跳过；CLI 新增 `strategy import <file>` / `export --output`
+- **候选输出字段化**（`screen_output.go`）：`candidateGetters` 全字段 getter map（~92 指标 + K线字段 + `buy_score`/`sell_score`），`defaultScreenFields` 仅 K 线字段（open/close/high/low/volume/turnover/change_pct/amplitude/change_amt/turnover_rate），code/date 恒包含；`WriteScreenCSV/JSON/TOON/Table` 均透传 `fields []string`，未知字段静默跳过；`ScreenResult.Candidates` 由 `CandidateOut` struct 改为 `[]map[string]interface{}`（`CandidateOut` 已删除）
+- **CLI**：`query screen --fields`、`strategy run --fields`（逗号分隔；`--filter` 改为单表达式字符串），`renderCandidates` 增加 fields 参数
+
+### 15. 选股/策略输出默认改为 K 线字段
+- 背景：`strategy run` 旧默认输出固定 15 个指标字段（boll/macd/kdj 等），用户难以理解且不可定制
+- 默认输出改为 K 线字段（open/close/high/low/volume/turnover/change_pct/amplitude/change_amt/turnover_rate + 恒含 code/date），`--fields` 可按需挑选任意指标字段（如 `--fields rsi,ma20,obv`）
+- 涉及 `internal/service/screen_output.go`（`resolveScreenFields`/`candidateMap`）、`internal/service/query.go`（`ScreenJSON` 增加 fields 参数、`ScreenResult` map 化）、`cmd/render.go`/`cmd/query.go`/`cmd/strategy.go`（`--fields` 标志）
+- 注意：`query screen`/`strategy run` 默认不再输出指标字段；需要指标时显式 `--fields`。`export --with-indicators` 不受影响
 
 ## 架构（四层）
 

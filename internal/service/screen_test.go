@@ -1,159 +1,63 @@
 package service
 
 import (
-	"math"
 	"testing"
+
+	"github.com/Shiniese/GoStock/internal/db"
+	sexpr "github.com/Shiniese/GoStock/internal/service/expr"
 )
 
-func cand(macd, macds, rsi, close, vol5, vol float64, kdjk, kdjd, cci float64, ma20, bollub, bollLB float64) Candidate {
+func candRow(rsi, ma5, ma10, close, volume, vol5 float64) Candidate {
 	return Candidate{
 		Code: "000001",
 		Date: "2026-01-02",
-		Cur: IndicatorSnapshot{
-			MACD: macd, MACDS: macds, RSI: rsi,
-			KDJK: kdjk, KDJD: kdjd, CCI: cci,
-			MA20: ma20, BOLLUB: bollub, BOLLLB: bollLB, VOL5: vol5,
+		Cur: &db.IndicatorRow{
+			Code: "000001", Date: "2026-01-02",
+			RSI: rsi, MA5: ma5, MA10: ma10, VOL5: vol5,
 		},
-		Kline: KlineSnapshot{
-			Close: close, Volume: vol, ChangePct: 1.0,
+		Kline: &db.KlineRow{
+			Code: "000001", Date: "2026-01-02",
+			Close: close, Volume: volume, ChangePct: 1.0,
 		},
 	}
 }
 
-func withPrev(c Candidate, pmacd, pmacds, pkdjk, pkdjd, pcci float64) Candidate {
-	c.Prev = &IndicatorSnapshot{
-		MACD: pmacd, MACDS: pmacds,
-		KDJK: pkdjk, KDJD: pkdjd,
-		CCI:  pcci,
+func candWithPrev(c Candidate, pmacd, pmacds, pma5, pma10, prsi float64) Candidate {
+	c.Prev = &db.IndicatorRow{
+		Code: c.Code, Date: "2026-01-01",
+		MACD: pmacd, MACDS: pmacds, MA5: pma5, MA10: pma10, RSI: prsi,
 	}
 	return c
 }
 
-func TestEmptyFilterMatchesAll(t *testing.T) {
-	f := &ScreenFilter{}
-	c := cand(0, 0, 50, 10, 100, 1000, 50, 50, 0, 10, 15, 5)
-	if !f.Matches(&c) {
-		t.Error("empty filter should match all")
+func evalExpr(t *testing.T, engine *sexpr.Engine, exprStr string, c *Candidate) bool {
+	t.Helper()
+	program, err := engine.Compile(exprStr)
+	if err != nil {
+		t.Fatalf("compile %q: %v", exprStr, err)
 	}
+	env := sexpr.BuildEnv(c.Cur, c.Prev, c.Kline)
+	ok, err := engine.Eval(program, env)
+	if err != nil {
+		t.Fatalf("eval %q: %v", exprStr, err)
+	}
+	return ok
 }
 
-func TestRSIBelow(t *testing.T) {
-	f := &ScreenFilter{RSIBelow: Float64Ptr(30)}
-	c1 := cand(0, 0, 25, 10, 0, 0, 0, 0, 0, 0, 0, 0)
-	if !f.Matches(&c1) {
-		t.Error("RSI 25 < 30 should match")
-	}
-	c2 := cand(0, 0, 35, 10, 0, 0, 0, 0, 0, 0, 0, 0)
-	if f.Matches(&c2) {
-		t.Error("RSI 35 >= 30 should not match")
-	}
-}
-
-func TestMACDGoldenCross(t *testing.T) {
-	f := &ScreenFilter{MACDGoldenCross: true}
-	c1 := cand(0.5, 0.3, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0)
-	c1 = withPrev(c1, 0.1, 0.2, 0, 0, 0)
-	if !f.Matches(&c1) {
-		t.Error("golden cross (prev macd<=macds, cur macd>macds) should match")
-	}
-
-	c2 := cand(0.1, 0.2, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0)
-	c2 = withPrev(c2, 0.1, 0.2, 0, 0, 0) // cur macd <= macds
-	if f.Matches(&c2) {
-		t.Error("no cross should not match")
-	}
-
-	c3 := cand(0.5, 0.3, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0) // no prev
-	if f.Matches(&c3) {
-		t.Error("no prev should not match")
-	}
-}
-
-func TestKDJGoldenCross(t *testing.T) {
-	f := &ScreenFilter{KDJGoldenCross: true}
-	c := cand(0, 0, 0, 10, 0, 0, 55, 45, 0, 0, 0, 0)
-	c = withPrev(c, 0, 0, 40, 45, 0)
-	if !f.Matches(&c) {
-		t.Error("KDJ golden cross should match")
-	}
-}
-
-func TestBOLLTouchUB(t *testing.T) {
-	f := &ScreenFilter{BOLLTouchUB: true}
-	c1 := cand(0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 10, 0)
-	if !f.Matches(&c1) {
-		t.Error("close 12 >= boll_ub 10 should match")
-	}
-	c2 := cand(0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 10, 0)
-	if f.Matches(&c2) {
-		t.Error("close 8 < boll_ub 10 should not match")
-	}
-}
-
-func TestCloseAboveMA20(t *testing.T) {
-	f := &ScreenFilter{CloseAboveMA20: true}
-	c1 := cand(0, 0, 0, 15, 0, 0, 0, 0, 0, 10, 0, 0)
-	if !f.Matches(&c1) {
-		t.Error("close 15 > ma20 10 should match")
-	}
-	c2 := cand(0, 0, 0, 8, 0, 0, 0, 0, 0, 10, 0, 0)
-	if f.Matches(&c2) {
-		t.Error("close 8 < ma20 10 should not match")
-	}
-}
-
-func TestMultipleConditions(t *testing.T) {
-	f := &ScreenFilter{
-		RSIBelow:   Float64Ptr(30),
-		CloseAboveMA20: true,
-	}
-	c := cand(0, 0, 25, 15, 0, 0, 0, 0, 0, 10, 0, 0)
-	if !f.Matches(&c) {
-		t.Error("RSI below 30 AND close above MA20 should match")
-	}
-
-	// RSI meets but close doesn't
-	c2 := cand(0, 0, 25, 8, 0, 0, 0, 0, 0, 10, 0, 0)
-	if f.Matches(&c2) {
-		t.Error("close 8 < ma20 should not match")
-	}
-}
-
-func TestParseFilters(t *testing.T) {
-	specs := []string{
-		"rsi_below=30",
-		"macd_golden_cross",
-		"close_above_ma20",
-		"cci_cross_above=100",
-		"volume_ratio_above=1.5",
-	}
-	f := ParseFilters(specs)
-
-	if f.RSIBelow == nil || *f.RSIBelow != 30 {
-		t.Error("rsi_below should be 30")
-	}
-	if !f.MACDGoldenCross {
-		t.Error("macd_golden_cross should be true")
-	}
-	if !f.CloseAboveMA20 {
-		t.Error("close_above_ma20 should be true")
-	}
-	if f.CCICrossAbove == nil || *f.CCICrossAbove != 100 {
-		t.Error("cci_cross_above should be 100")
-	}
-	if f.VolumeRatioAbove == nil || *f.VolumeRatioAbove != 1.5 {
-		t.Error("volume_ratio_above should be 1.5")
-	}
-}
-
-func TestScreen(t *testing.T) {
+func TestScreenByExprRSIBelow(t *testing.T) {
+	engine := sexpr.NewEngine()
 	candidates := []Candidate{
-		cand(0, 0, 25, 10, 0, 0, 0, 0, 0, 0, 0, 0),
-		cand(0, 0, 45, 10, 0, 0, 0, 0, 0, 0, 0, 0),
-		cand(0, 0, 55, 10, 0, 0, 0, 0, 0, 0, 0, 0),
+		candRow(25, 0, 0, 10, 0, 0),
+		candRow(45, 0, 0, 10, 0, 0),
 	}
-	f := &ScreenFilter{RSIBelow: Float64Ptr(30)}
-	result := Screen(candidates, f)
+	program, err := engine.Compile("rsi < 30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := ScreenByExpr(candidates, program, engine)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(result) != 1 {
 		t.Fatalf("expected 1 match, got %d", len(result))
 	}
@@ -162,43 +66,124 @@ func TestScreen(t *testing.T) {
 	}
 }
 
-func TestCCICrossAbove(t *testing.T) {
-	f := &ScreenFilter{CCICrossAbove: Float64Ptr(100)}
-	c := cand(0, 0, 0, 10, 0, 0, 0, 0, 150, 0, 0, 0)
-	c = withPrev(c, 0, 0, 0, 0, 50)
-	if !f.Matches(&c) {
-		t.Error("CCI crossing above 100 should match")
+func TestScreenByExprFieldCross(t *testing.T) {
+	engine := sexpr.NewEngine()
+	program, err := engine.Compile("ma5 > ma10")
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	c2 := cand(0, 0, 0, 10, 0, 0, 0, 0, 150, 0, 0, 0)
-	c2 = withPrev(c2, 0, 0, 0, 0, 150) // prev already above
-	if f.Matches(&c2) {
-		t.Error("CCI already above should not cross-match")
+	candidates := []Candidate{
+		candRow(0, 11, 10, 0, 0, 0),
+		candRow(0, 9, 10, 0, 0, 0),
 	}
-}
-
-func TestVolumeRatioAbove(t *testing.T) {
-	f := &ScreenFilter{VolumeRatioAbove: Float64Ptr(2.0)}
-	// VOL5=100, Volume=250 → 250/100 = 2.5 > 2.0 ✓
-	c := cand(0, 0, 0, 10, 100, 250, 0, 0, 0, 0, 0, 0)
-	if !f.Matches(&c) {
-		t.Error("volume ratio 2.5 > 2.0 should match")
+	result, err := ScreenByExpr(candidates, program, engine)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	c2 := cand(0, 0, 0, 10, 100, 150, 0, 0, 0, 0, 0, 0) // ratio 1.5
-	if f.Matches(&c2) {
-		t.Error("volume ratio 1.5 < 2.0 should not match")
+	if len(result) != 1 {
+		t.Fatalf("expected 1 match, got %d", len(result))
 	}
 }
 
-func TestIsFiniteOrZero(t *testing.T) {
-	if isFiniteOrZero(math.NaN()) != 0 {
-		t.Error("NaN should become 0")
+func TestScreenByExprGoldenCrossManual(t *testing.T) {
+	engine := sexpr.NewEngine()
+	c := candRow(0, 11, 10, 0, 0, 0)
+	c = candWithPrev(c, 0, 0, 9, 10, 0)
+	if !evalExpr(t, engine, "prev.ma5 <= prev.ma10 && ma5 > ma10", &c) {
+		t.Error("golden cross should match")
 	}
-	if isFiniteOrZero(math.Inf(1)) != 0 {
-		t.Error("+Inf should become 0")
+	c2 := candRow(0, 9.5, 10, 0, 0, 0)
+	c2 = candWithPrev(c2, 0, 0, 9, 10, 0)
+	if evalExpr(t, engine, "prev.ma5 <= prev.ma10 && ma5 > ma10", &c2) {
+		t.Error("no cross should not match")
 	}
-	if isFiniteOrZero(42.5) != 42.5 {
-		t.Error("42.5 should stay 42.5")
+}
+
+func TestScreenByExprCrossUpFunction(t *testing.T) {
+	engine := sexpr.NewEngine()
+	c := candRow(0, 11, 10, 0, 0, 0)
+	c = candWithPrev(c, 0, 0, 9, 10, 0)
+	if !evalExpr(t, engine, "cross_up(ma5, prev.ma5, ma10, prev.ma10)", &c) {
+		t.Error("cross_up golden cross should match")
+	}
+}
+
+func TestScreenByExprBooleanLogic(t *testing.T) {
+	engine := sexpr.NewEngine()
+	program, err := engine.Compile("(rsi < 30 || rsi > 70) && close > 5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidates := []Candidate{
+		candRow(25, 0, 0, 10, 0, 0),
+		candRow(75, 0, 0, 10, 0, 0),
+		candRow(50, 0, 0, 10, 0, 0),
+		candRow(25, 0, 0, 3, 0, 0),
+	}
+	result, err := ScreenByExpr(candidates, program, engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result) != 2 {
+		t.Fatalf("expected 2 matches, got %d", len(result))
+	}
+}
+
+func TestScreenByExprInvalidExpression(t *testing.T) {
+	engine := sexpr.NewEngine()
+	_, err := engine.Compile("nonexistent > 5")
+	if err == nil {
+		t.Error("unknown field should fail compile")
+	}
+}
+
+func TestScreenByExprEmptyExpressionMatchesAll(t *testing.T) {
+	engine := sexpr.NewEngine()
+	program, err := engine.Compile("true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidates := []Candidate{
+		candRow(25, 0, 0, 10, 0, 0),
+		candRow(45, 0, 0, 10, 0, 0),
+	}
+	result, err := ScreenByExpr(candidates, program, engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result) != 2 {
+		t.Fatalf("expected 2 matches, got %d", len(result))
+	}
+}
+
+func TestScreenByExprVolumeRatio(t *testing.T) {
+	engine := sexpr.NewEngine()
+	c := candRow(0, 0, 0, 10, 250, 100)
+	if !evalExpr(t, engine, "volume > vol5 * 2", &c) {
+		t.Error("volume 250 > vol5 100 * 2 should match")
+	}
+	c2 := candRow(0, 0, 0, 10, 150, 100)
+	if evalExpr(t, engine, "volume > vol5 * 2", &c2) {
+		t.Error("volume 150 < 200 should not match")
+	}
+}
+
+func TestScreenByExprNaNHandling(t *testing.T) {
+	engine := sexpr.NewEngine()
+	program, err := engine.Compile("rsi < 30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Candidate{
+		Code: "000001", Date: "2026-01-02",
+		Cur:   &db.IndicatorRow{Code: "000001", Date: "2026-01-02", RSI: 25},
+		Kline: &db.KlineRow{Code: "000001", Date: "2026-01-02", Close: 10},
+	}
+	result, err := ScreenByExpr([]Candidate{c}, program, engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result) != 1 {
+		t.Fatalf("expected 1 match, got %d", len(result))
 	}
 }

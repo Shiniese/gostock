@@ -8,7 +8,7 @@ func TestStrategySaveAndGet(t *testing.T) {
 
 	s := &Strategy{
 		Name:        "low_rsi",
-		Filters:     []string{"rsi_below=30", "close_above_ma20"},
+		FilterExpr:  "rsi < 30 && close > ma20",
 		Description: "Oversold",
 	}
 
@@ -27,11 +27,8 @@ func TestStrategySaveAndGet(t *testing.T) {
 	if got.Name != "low_rsi" {
 		t.Errorf("Name = %q, want low_rsi", got.Name)
 	}
-	if len(got.Filters) != 2 {
-		t.Fatalf("got %d filters, want 2", len(got.Filters))
-	}
-	if got.Filters[0] != "rsi_below=30" {
-		t.Errorf("Filter[0] = %q, want rsi_below=30", got.Filters[0])
+	if got.FilterExpr != "rsi < 30 && close > ma20" {
+		t.Errorf("FilterExpr = %q, want rsi < 30 && close > ma20", got.FilterExpr)
 	}
 }
 
@@ -39,12 +36,12 @@ func TestStrategyReplace(t *testing.T) {
 	db := setupDB(t)
 	dao := NewStrategyDAO(db.DB)
 
-	dao.Save(&Strategy{Name: "x", Filters: []string{"rsi_below=30"}})
-	dao.Save(&Strategy{Name: "x", Filters: []string{"rsi_above=70"}})
+	dao.Save(&Strategy{Name: "x", FilterExpr: "rsi < 30"})
+	dao.Save(&Strategy{Name: "x", FilterExpr: "rsi > 70"})
 
 	got, _ := dao.Get("x")
-	if len(got.Filters) != 1 || got.Filters[0] != "rsi_above=70" {
-		t.Errorf("expected replaced filter, got %v", got.Filters)
+	if got.FilterExpr != "rsi > 70" {
+		t.Errorf("expected replaced expr, got %q", got.FilterExpr)
 	}
 }
 
