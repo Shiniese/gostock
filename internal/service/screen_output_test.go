@@ -3,6 +3,8 @@ package service
 import (
 	"strings"
 	"testing"
+
+	"github.com/toon-format/toon-go"
 )
 
 func makeCandidate(code string, rsi, macd, close, vol float64) Candidate {
@@ -82,6 +84,33 @@ func TestWriteScreenJSON(t *testing.T) {
 		if !strings.Contains(output, want) {
 			t.Errorf("JSON missing %q, got: %s", want, output)
 		}
+	}
+}
+
+func TestWriteScreenTOON(t *testing.T) {
+	candidates := []Candidate{
+		makeCandidate("000001", 60, 1, 10, 1000),
+	}
+
+	var buf strings.Builder
+	if err := WriteScreenTOON(&buf, candidates); err != nil {
+		t.Fatalf("WriteScreenTOON failed: %v", err)
+	}
+
+	output := buf.String()
+	for _, want := range []string{"[#1]", "000001", "60", "macd"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("TOON missing %q, got: %s", want, output)
+		}
+	}
+
+	dec, err := toon.Decode([]byte(output))
+	if err != nil {
+		t.Fatalf("TOON output not parseable: %v\n%s", err, output)
+	}
+	rows, ok := dec.([]any)
+	if !ok || len(rows) != 1 {
+		t.Errorf("TOON should decode to 1 row, got: %#v", dec)
 	}
 }
 

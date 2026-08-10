@@ -14,13 +14,13 @@ const defaultKlineLimit = 30
 
 // StockSnapshot is the full snapshot of a single stock's latest trading day.
 type StockSnapshot struct {
-	Code       string                 `json:"code"`
-	Name       string                 `json:"name"`
-	Industry   string                 `json:"industry"`
-	Market     string                 `json:"market"`
-	Date       string                 `json:"date"`
-	Kline      map[string]interface{} `json:"kline"`
-	Indicators map[string]interface{} `json:"indicators"`
+	Code       string                 `json:"code" toon:"code"`
+	Name       string                 `json:"name" toon:"name"`
+	Industry   string                 `json:"industry" toon:"industry"`
+	Market     string                 `json:"market" toon:"market"`
+	Date       string                 `json:"date" toon:"date"`
+	Kline      map[string]interface{} `json:"kline" toon:"kline"`
+	Indicators map[string]interface{} `json:"indicators" toon:"indicators"`
 }
 
 // GetStockSnapshot returns the latest snapshot (basic info + kline + indicators) for a stock.
@@ -70,13 +70,13 @@ func GetStockSnapshot(database *db.Database, code string, period db.Period) (*St
 
 // KlineHistory is a series of kline rows, optionally merged with indicator fields.
 type KlineHistory struct {
-	Code   string                   `json:"code"`
-	Name   string                   `json:"name"`
-	Period string                   `json:"period"`
-	From   string                   `json:"from"`
-	To     string                   `json:"to"`
-	Count  int                      `json:"count"`
-	Rows   []map[string]interface{} `json:"rows"`
+	Code   string                   `json:"code" toon:"code"`
+	Name   string                   `json:"name" toon:"name"`
+	Period string                   `json:"period" toon:"period"`
+	From   string                   `json:"from" toon:"from"`
+	To     string                   `json:"to" toon:"to"`
+	Count  int                      `json:"count" toon:"count"`
+	Rows   []map[string]interface{} `json:"rows" toon:"rows"`
 }
 
 // GetKlineHistory returns kline rows for a stock, optionally with indicator fields.
@@ -142,28 +142,28 @@ func GetKlineHistory(database *db.Database, code string, period db.Period, from,
 
 // CandidateOut is one screening result row for JSON output.
 type CandidateOut struct {
-	Code      string  `json:"code"`
-	Name      string  `json:"name,omitempty"`
-	Date      string  `json:"date"`
-	Close     float64 `json:"close"`
-	ChangePct float64 `json:"change_pct"`
-	Volume    float64 `json:"volume"`
-	MACD      float64 `json:"macd"`
-	RSI       float64 `json:"rsi"`
-	KDJK      float64 `json:"kdjk"`
-	CCI       float64 `json:"cci"`
-	MA20      float64 `json:"ma20"`
-	BuyScore  int     `json:"buy_score"`
-	Advice    string  `json:"advice"`
+	Code      string  `json:"code" toon:"code"`
+	Name      string  `json:"name,omitempty" toon:"name,omitempty"`
+	Date      string  `json:"date" toon:"date"`
+	Close     float64 `json:"close" toon:"close"`
+	ChangePct float64 `json:"change_pct" toon:"change_pct"`
+	Volume    float64 `json:"volume" toon:"volume"`
+	MACD      float64 `json:"macd" toon:"macd"`
+	RSI       float64 `json:"rsi" toon:"rsi"`
+	KDJK      float64 `json:"kdjk" toon:"kdjk"`
+	CCI       float64 `json:"cci" toon:"cci"`
+	MA20      float64 `json:"ma20" toon:"ma20"`
+	BuyScore  int     `json:"buy_score" toon:"buy_score"`
+	Advice    string  `json:"advice" toon:"advice"`
 }
 
 // ScreenResult is the structured screening result.
 type ScreenResult struct {
-	Period       string         `json:"period"`
-	Date         string         `json:"date"`
-	TotalScanned int            `json:"total_scanned"`
-	Matched      int            `json:"matched"`
-	Candidates   []CandidateOut `json:"candidates"`
+	Period       string         `json:"period" toon:"period"`
+	Date         string         `json:"date" toon:"date"`
+	TotalScanned int            `json:"total_scanned" toon:"total_scanned"`
+	Matched      int            `json:"matched" toon:"matched"`
+	Candidates   []CandidateOut `json:"candidates" toon:"candidates"`
 }
 
 // ScreenJSON runs the screener over all stocks and returns a structured result.
@@ -290,21 +290,21 @@ func BuildCandidates(database *db.Database, period db.Period, codes []string, co
 
 // PeriodInfo describes the data status of one period.
 type PeriodInfo struct {
-	KlineRows            int64  `json:"kline_rows"`
-	IndicatorRows        int64  `json:"indicator_rows"`
-	StocksWithKline      int64  `json:"stocks_with_kline"`
-	StocksWithIndicators int64  `json:"stocks_with_indicators"`
-	LatestDate           string `json:"latest_date"`
-	LatestSyncAt         string `json:"latest_sync_at"`
+	KlineRows            int64  `json:"kline_rows" toon:"kline_rows"`
+	IndicatorRows        int64  `json:"indicator_rows" toon:"indicator_rows"`
+	StocksWithKline      int64  `json:"stocks_with_kline" toon:"stocks_with_kline"`
+	StocksWithIndicators int64  `json:"stocks_with_indicators" toon:"stocks_with_indicators"`
+	LatestDate           string `json:"latest_date" toon:"latest_date"`
+	LatestSyncAt         string `json:"latest_sync_at" toon:"latest_sync_at"`
 }
 
 // DBInfo is the database overview for agent metadata queries.
 type DBInfo struct {
-	DBPath      string                `json:"db_path"`
-	DBSizeBytes int64                 `json:"db_size_bytes"`
-	StocksCount int64                 `json:"stocks_count"`
-	Periods     map[string]PeriodInfo `json:"periods"`
-	Strategies  []string              `json:"strategies"`
+	DBPath      string                `json:"db_path" toon:"db_path"`
+	DBSizeBytes int64                 `json:"db_size_bytes" toon:"db_size_bytes"`
+	StocksCount int64                 `json:"stocks_count" toon:"stocks_count"`
+	Periods     map[string]PeriodInfo `json:"periods" toon:"periods"`
+	Strategies  []string              `json:"strategies" toon:"strategies"`
 }
 
 // GetDBInfo returns database metadata. If period is nil, all periods are included.

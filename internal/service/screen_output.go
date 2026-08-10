@@ -6,6 +6,8 @@ import (
 	"io"
 	"sort"
 	"text/tabwriter"
+
+	"github.com/toon-format/toon-go"
 )
 
 // SortCandidates sorts candidates ascending by the given field.
@@ -78,15 +80,31 @@ func WriteScreenCSV(w io.Writer, candidates []Candidate) error {
 	return nil
 }
 
-// WriteScreenJSON writes screening results as a JSON array.
-func WriteScreenJSON(w io.Writer, candidates []Candidate) error {
+// candidateMaps converts candidates to maps for structured (JSON/TOON) output.
+func candidateMaps(candidates []Candidate) []map[string]interface{} {
 	arr := make([]map[string]interface{}, len(candidates))
 	for i := range candidates {
 		arr[i] = candidateMap(&candidates[i])
 	}
+	return arr
+}
+
+// WriteScreenJSON writes screening results as a JSON array.
+func WriteScreenJSON(w io.Writer, candidates []Candidate) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	return enc.Encode(arr)
+	return enc.Encode(candidateMaps(candidates))
+}
+
+// WriteScreenTOON writes screening results as a TOON document (compact, token-efficient).
+func WriteScreenTOON(w io.Writer, candidates []Candidate) error {
+	b, err := toon.Marshal(candidateMaps(candidates), toon.WithLengthMarkers(true))
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	_, err = w.Write(b)
+	return err
 }
 
 // WriteScreenTable writes screening results as an aligned table.

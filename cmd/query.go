@@ -9,27 +9,41 @@ import (
 	"github.com/Shiniese/GoStock/internal/db"
 	"github.com/Shiniese/GoStock/internal/service"
 	"github.com/spf13/cobra"
+	"github.com/toon-format/toon-go"
 )
 
 var queryCmd = &cobra.Command{
 	Use:   "query",
 	Short: "数据查询",
 	Long: `数据查询命令组，为程序化调用（agent）设计：
-所有命令输出纯 JSON 到 stdout，无日志干扰；失败时输出 {"error": "..."}。`,
+所有命令默认输出 TOON（Token-Oriented Object Notation）到 stdout，无日志干扰，
+可用 --format json 切换为 JSON；失败时输出 error 字段到 stdout。`,
 }
 
-func writeJSON(w io.Writer, v interface{}) error {
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
+func writeQuery(w io.Writer, format string, v interface{}) error {
+	switch format {
+	case "json":
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(v)
+	default:
+		b, err := toon.Marshal(v, toon.WithLengthMarkers(true))
+		if err != nil {
+			return err
+		}
+		b = append(b, '\n')
+		_, err = w.Write(b)
+		return err
+	}
 }
 
-func writeQueryError(w io.Writer, err error) {
-	_ = writeJSON(w, map[string]string{"error": err.Error()})
+func writeQueryError(w io.Writer, format string, err error) {
+	_ = writeQuery(w, format, map[string]string{"error": err.Error()})
 }
 
 var (
 	queryPeriod string
+	queryFormat string
 )
 
 var queryStockCmd = &cobra.Command{
@@ -55,10 +69,10 @@ var queryStockCmd = &cobra.Command{
 
 		snap, err := service.GetStockSnapshot(database, args[0], period)
 		if err != nil {
-			writeQueryError(cmd.OutOrStdout(), err)
+			writeQueryError(cmd.OutOrStdout(), queryFormat, err)
 			return err
 		}
-		return writeJSON(cmd.OutOrStdout(), snap)
+		return writeQuery(cmd.OutOrStdout(), queryFormat, snap)
 	},
 }
 
@@ -97,10 +111,10 @@ var queryKlineCmd = &cobra.Command{
 
 		hist, err := service.GetKlineHistory(database, args[0], period, klineFrom, klineTo, klineLimit, klineWith, fields)
 		if err != nil {
-			writeQueryError(cmd.OutOrStdout(), err)
+			writeQueryError(cmd.OutOrStdout(), queryFormat, err)
 			return err
 		}
-		return writeJSON(cmd.OutOrStdout(), hist)
+		return writeQuery(cmd.OutOrStdout(), queryFormat, hist)
 	},
 }
 
@@ -136,10 +150,10 @@ var queryScreenCmd = &cobra.Command{
 
 		result, err := service.ScreenJSON(database, period, screenFilters, screenSortBy, screenLimit, screenWithName)
 		if err != nil {
-			writeQueryError(cmd.OutOrStdout(), err)
+			writeQueryError(cmd.OutOrStdout(), queryFormat, err)
 			return err
 		}
-		return writeJSON(cmd.OutOrStdout(), result)
+		return writeQuery(cmd.OutOrStdout(), queryFormat, result)
 	},
 }
 
@@ -173,14 +187,16 @@ var queryInfoCmd = &cobra.Command{
 
 		info, err := service.GetDBInfo(database, period)
 		if err != nil {
-			writeQueryError(cmd.OutOrStdout(), err)
+			writeQueryError(cmd.OutOrStdout(), queryFormat, err)
 			return err
 		}
-		return writeJSON(cmd.OutOrStdout(), info)
+		return writeQuery(cmd.OutOrStdout(), queryFormat, info)
 	},
 }
 
 func init() {
+	queryCmd.PersistentFlags().StringVar(&queryFormat, "format", "toon", "输出格式 (toon/json)")
+
 	queryStockCmd.Flags().StringVarP(&queryPeriod, "period", "p", "daily", "时间周期 (daily/weekly/monthly)")
 	queryCmd.AddCommand(queryStockCmd)
 

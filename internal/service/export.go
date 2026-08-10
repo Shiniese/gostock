@@ -10,6 +10,7 @@ import (
 
 	"github.com/Shiniese/GoStock/internal/db"
 	"github.com/Shiniese/GoStock/internal/indicators"
+	"github.com/toon-format/toon-go"
 )
 
 // ExportRow holds one K-line row with optional indicator data.
@@ -292,9 +293,9 @@ func WriteTable(w io.Writer, rows []ExportRow, includeIndicators bool) error {
 	return tw.Flush()
 }
 
-// WriteJSON writes export rows as a JSON array.
-func WriteJSON(w io.Writer, rows []ExportRow, includeIndicators bool) error {
-	var arr []map[string]interface{}
+// exportRowMaps converts export rows to maps for structured (JSON/TOON) output.
+func exportRowMaps(rows []ExportRow, includeIndicators bool) []map[string]interface{} {
+	arr := make([]map[string]interface{}, 0, len(rows))
 	for _, r := range rows {
 		obj := klineRowMap(&r.Kline)
 		if includeIndicators && r.Indicator != nil {
@@ -304,9 +305,25 @@ func WriteJSON(w io.Writer, rows []ExportRow, includeIndicators bool) error {
 		}
 		arr = append(arr, obj)
 	}
+	return arr
+}
+
+// WriteJSON writes export rows as a JSON array.
+func WriteJSON(w io.Writer, rows []ExportRow, includeIndicators bool) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	return enc.Encode(arr)
+	return enc.Encode(exportRowMaps(rows, includeIndicators))
+}
+
+// WriteTOON writes export rows as a TOON document (compact, token-efficient).
+func WriteTOON(w io.Writer, rows []ExportRow, includeIndicators bool) error {
+	b, err := toon.Marshal(exportRowMaps(rows, includeIndicators), toon.WithLengthMarkers(true))
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	_, err = w.Write(b)
+	return err
 }
 
 // klineRowFields returns string fields for a KlineRow in CSV order.

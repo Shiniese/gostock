@@ -307,7 +307,7 @@ func init() {
 
 	strategyRunCmd.Flags().StringVar(&strategyRunName, "name", "", "策略名称")
 	strategyRunCmd.Flags().StringVarP(&strategyRunPeriod, "period", "p", "daily", "时间周期 (daily/weekly/monthly)")
-	strategyRunCmd.Flags().StringVar(&strategyRunOutput, "output", "table", "输出格式 (table/csv/json)")
+	strategyRunCmd.Flags().StringVar(&strategyRunOutput, "output", "toon", "输出格式 (table/csv/json/toon)")
 	strategyRunCmd.Flags().IntVar(&strategyRunLimit, "limit", 0, "限制返回数量 (0 表示不限制)")
 	strategyCmd.AddCommand(strategyRunCmd)
 }

@@ -15,7 +15,9 @@ func renderCandidates(w io.Writer, candidates []service.Candidate, format string
 		return service.WriteScreenCSV(w, candidates)
 	case "json":
 		return service.WriteScreenJSON(w, candidates)
+	case "toon":
+		return service.WriteScreenTOON(w, candidates)
 	default:
-		return fmt.Errorf("不支持的输出格式: %s (可选 table/csv/json)", format)
+		return fmt.Errorf("不支持的输出格式: %s (可选 table/csv/json/toon)", format)
 	}
 }

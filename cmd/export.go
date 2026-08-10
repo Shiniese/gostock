@@ -62,8 +62,10 @@ var exportCmd = &cobra.Command{
 				return service.WriteJSON(w, rows, exportWithInds)
 			case "table":
 				return service.WriteTable(w, rows, exportWithInds)
+			case "toon":
+				return service.WriteTOON(w, rows, exportWithInds)
 			default:
-				return fmt.Errorf("不支持的格式: %s (可选 csv/json/table)", exportFormat)
+				return fmt.Errorf("不支持的格式: %s (可选 csv/json/table/toon)", exportFormat)
 			}
 		}
 
@@ -88,7 +90,7 @@ func init() {
 	exportCmd.Flags().StringVarP(&exportPeriod, "period", "p", "daily", "时间周期 (daily/weekly/monthly)")
 	exportCmd.Flags().StringSliceVar(&exportCodes, "codes", nil, "股票代码列表")
 	exportCmd.Flags().BoolVar(&exportAll, "all", false, "导出所有股票数据（默认行为，与 --codes 互斥）")
-	exportCmd.Flags().StringVarP(&exportFormat, "format", "f", "csv", "输出格式 (csv/json/table)")
+	exportCmd.Flags().StringVarP(&exportFormat, "format", "f", "toon", "输出格式 (csv/json/table/toon)")
 	exportCmd.Flags().StringVarP(&exportOutput, "output", "o", "", "输出文件路径（默认 stdout）")
 	exportCmd.Flags().BoolVar(&exportWithInds, "with-indicators", false, "导出时包含指标字段")
 	exportCmd.Flags().StringVar(&exportFrom, "from", "", "起始日期 (YYYY-MM-DD)")

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Shiniese/GoStock/internal/db"
+	"github.com/toon-format/toon-go"
 )
 
 func runCmd(t *testing.T, args ...string) (string, error) {
@@ -60,7 +61,7 @@ func cmdTestDB(t *testing.T) string {
 	return path
 }
 
-func TestQueryStockJSON(t *testing.T) {
+func TestQueryStockTOON(t *testing.T) {
 	path := cmdTestDB(t)
 
 	out, err := runCmd(t, "--db", path, "query", "stock", "000001")
@@ -68,10 +69,11 @@ func TestQueryStockJSON(t *testing.T) {
 		t.Fatalf("query stock failed: %v (output: %s)", err, out)
 	}
 
-	var snap map[string]interface{}
-	if err := json.Unmarshal([]byte(out), &snap); err != nil {
-		t.Fatalf("stdout is not valid JSON: %v\n%s", err, out)
+	dec, err := toon.Decode([]byte(out))
+	if err != nil {
+		t.Fatalf("stdout is not valid TOON: %v\n%s", err, out)
 	}
+	snap := dec.(map[string]any)
 	if snap["code"] != "000001" {
 		t.Errorf("code = %v, want 000001", snap["code"])
 	}
@@ -90,16 +92,17 @@ func TestQueryStockNoData(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for stock with no data")
 	}
-	var m map[string]interface{}
-	if jsonErr := json.Unmarshal([]byte(out), &m); jsonErr != nil {
-		t.Fatalf("error output is not valid JSON: %v\n%s", jsonErr, out)
+	dec, err := toon.Decode([]byte(out))
+	if err != nil {
+		t.Fatalf("error output is not valid TOON: %v\n%s", err, out)
 	}
+	m := dec.(map[string]any)
 	if m["error"] == nil {
 		t.Errorf("error output should contain error field: %s", out)
 	}
 }
 
-func TestQueryKlineJSON(t *testing.T) {
+func TestQueryKlineTOON(t *testing.T) {
 	path := cmdTestDB(t)
 
 	out, err := runCmd(t, "--db", path, "query", "kline", "000001", "--limit", "1")
@@ -107,16 +110,17 @@ func TestQueryKlineJSON(t *testing.T) {
 		t.Fatalf("query kline failed: %v (output: %s)", err, out)
 	}
 
-	var hist map[string]interface{}
-	if err := json.Unmarshal([]byte(out), &hist); err != nil {
-		t.Fatalf("stdout is not valid JSON: %v\n%s", err, out)
+	dec, err := toon.Decode([]byte(out))
+	if err != nil {
+		t.Fatalf("stdout is not valid TOON: %v\n%s", err, out)
 	}
+	hist := dec.(map[string]any)
 	if hist["count"] != float64(1) {
 		t.Errorf("count = %v, want 1", hist["count"])
 	}
 }
 
-func TestQueryScreenJSON(t *testing.T) {
+func TestQueryScreenTOON(t *testing.T) {
 	path := cmdTestDB(t)
 
 	out, err := runCmd(t, "--db", path, "query", "screen", "--filter", "rsi_below=30")
@@ -124,10 +128,11 @@ func TestQueryScreenJSON(t *testing.T) {
 		t.Fatalf("query screen failed: %v (output: %s)", err, out)
 	}
 
-	var result map[string]interface{}
-	if err := json.Unmarshal([]byte(out), &result); err != nil {
-		t.Fatalf("stdout is not valid JSON: %v\n%s", err, out)
+	dec, err := toon.Decode([]byte(out))
+	if err != nil {
+		t.Fatalf("stdout is not valid TOON: %v\n%s", err, out)
 	}
+	result := dec.(map[string]any)
 	if result["matched"] != float64(1) {
 		t.Errorf("matched = %v, want 1", result["matched"])
 	}
@@ -136,7 +141,7 @@ func TestQueryScreenJSON(t *testing.T) {
 	}
 }
 
-func TestQueryInfoJSON(t *testing.T) {
+func TestQueryInfoTOON(t *testing.T) {
 	path := cmdTestDB(t)
 
 	out, err := runCmd(t, "--db", path, "query", "info")
@@ -144,15 +149,33 @@ func TestQueryInfoJSON(t *testing.T) {
 		t.Fatalf("query info failed: %v (output: %s)", err, out)
 	}
 
-	var info map[string]interface{}
-	if err := json.Unmarshal([]byte(out), &info); err != nil {
-		t.Fatalf("stdout is not valid JSON: %v\n%s", err, out)
+	dec, err := toon.Decode([]byte(out))
+	if err != nil {
+		t.Fatalf("stdout is not valid TOON: %v\n%s", err, out)
 	}
+	info := dec.(map[string]any)
 	if info["stocks_count"] != float64(1) {
 		t.Errorf("stocks_count = %v, want 1", info["stocks_count"])
 	}
 	if info["db_path"] != path {
 		t.Errorf("db_path = %v, want %s", info["db_path"], path)
+	}
+}
+
+func TestQueryFormatJSON(t *testing.T) {
+	path := cmdTestDB(t)
+
+	out, err := runCmd(t, "--db", path, "query", "stock", "000001", "--format", "json")
+	if err != nil {
+		t.Fatalf("query stock --format json failed: %v (output: %s)", err, out)
+	}
+
+	var snap map[string]interface{}
+	if err := json.Unmarshal([]byte(out), &snap); err != nil {
+		t.Fatalf("stdout is not valid JSON: %v\n%s", err, out)
+	}
+	if snap["code"] != "000001" {
+		t.Errorf("code = %v, want 000001", snap["code"])
 	}
 }
 

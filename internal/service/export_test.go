@@ -6,6 +6,7 @@ import (
 
 	"github.com/Shiniese/GoStock/internal/db"
 	"github.com/Shiniese/GoStock/internal/indicators"
+	"github.com/toon-format/toon-go"
 )
 
 func TestWriteCSVNoIndicators(t *testing.T) {
@@ -104,6 +105,55 @@ func TestWriteJSONWithIndicators(t *testing.T) {
 	output := buf.String()
 	if !strings.Contains(output, "macd") || !strings.Contains(output, "0.5") {
 		t.Errorf("JSON missing macd, got: %s", output)
+	}
+}
+
+func TestWriteTOONNoIndicators(t *testing.T) {
+	rows := []ExportRow{
+		makeExportRow("000001", "2026-01-01", 10.0, 10.5, 11.0, 9.8, nil),
+		makeExportRow("000001", "2026-01-02", 10.5, 10.8, 11.2, 10.4, nil),
+	}
+
+	var buf strings.Builder
+	err := WriteTOON(&buf, rows, false)
+	if err != nil {
+		t.Fatalf("WriteTOON failed: %v", err)
+	}
+
+	output := buf.String()
+	for _, want := range []string{"[#2]", "000001", "10.5", "2026-01-02"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("TOON missing %q, got: %s", want, output)
+		}
+	}
+
+	dec, err := toon.Decode([]byte(output))
+	if err != nil {
+		t.Fatalf("TOON output not parseable: %v\n%s", err, output)
+	}
+	if rows2, ok := dec.([]any); !ok || len(rows2) != 2 {
+		t.Errorf("TOON should decode to 2 rows, got: %#v", dec)
+	}
+}
+
+func TestWriteTOONWithIndicators(t *testing.T) {
+	ind := &indicators.IndicatorRowOut{
+		MACD: 0.5, RSI: 60, KDJK: 50, MA20: 9.5,
+		BuyScore: 3, Advice: "持有",
+	}
+	rows := []ExportRow{
+		makeExportRow("000001", "2026-01-01", 10.0, 10.5, 11.0, 9.8, ind),
+	}
+
+	var buf strings.Builder
+	err := WriteTOON(&buf, rows, true)
+	if err != nil {
+		t.Fatalf("WriteTOON failed: %v", err)
+	}
+
+	output := buf.String()
+	if !strings.Contains(output, "macd") || !strings.Contains(output, "0.5") {
+		t.Errorf("TOON missing macd, got: %s", output)
 	}
 }
 

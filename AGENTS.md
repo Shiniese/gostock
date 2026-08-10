@@ -6,7 +6,7 @@ GoStock 是一个 Go 二进制命令行工具，用于**增量抓取** A 股行�
 
 - Go 版本：1.26
 - 构建：`go build .`（根目录 `main.go` → `cmd/` 包，cobra 官方风格）
-- 测试：`go test ./...` —— **代码库已有 99 个测试（覆盖 db / crawler / indicators / service / cmd 各层）**，修改后务必跑通全量测试。注意部分指标使用 `github.com/markcheno/go-talib`，测试期望值与标准 TA-Lib 一致（如 EMA 以 SMA 为种子而非 data[0]）。
+- 测试：`go test ./...` —— **代码库已有 103 个测试（覆盖 db / crawler / indicators / service / cmd 各层）**，修改后务必跑通全量测试。注意部分指标使用 `github.com/markcheno/go-talib`，测试期望值与标准 TA-Lib 一致（如 EMA 以 SMA 为种子而非 data[0]）。
 - 运行：`./gostock --db ./gostock.db <子命令> ...`
 - 校验：`go vet ./...`
 
@@ -15,9 +15,9 @@ GoStock 是一个 Go 二进制命令行工具，用于**增量抓取** A 股行�
 ### 12. Cron 部署 + Agent 工具化改造（命令组重构）
 - **命令重组**：顶层 `update`/`calc`/`screen` 命令已删除，迁移至两大命令组：
   - `sync` 组（cron/人类用，人类友好输出）：`sync daily`（一键每日：股票列表+K线+指标，内置当日幂等检查）、`sync update`（原 update，去掉 `--market`）、`sync calc`（原 calc）、`sync list-stocks`（原 `update --market` 拆出）
-  - `query` 组（agent 用，默认纯 JSON）：`query stock <code>`（单股快照）、`query kline <code>`（历史序列，`--with-indicators`/`--fields`）、`query screen`（条件选股，`--filter`/`--sort-by`/`--limit`/`--with-name`）、`query info`（元信息，`--period` 可选）
+  - `query` 组（agent 用，默认 TOON，`--format json` 可切回）：`query stock <code>`（单股快照）、`query kline <code>`（历史序列，`--with-indicators`/`--fields`）、`query screen`（条件选股，`--filter`/`--sort-by`/`--limit`/`--with-name`）、`query info`（元信息，`--period` 可选）
 - **`--quiet` 全局标志**（root）：静默模式，仅错误输出到 stderr，供 cron 使用；成功退出码 0，失败非零
-- **query 输出约定**：stdout 只有 JSON（cobra `SilenceErrors/SilenceUsage` 已启用，错误时输出 `{"error": "..."}` 到 stdout 且退出码非零）；日志/进度条自动禁用
+- **query 输出约定**：stdout 只有 TOON（cobra `SilenceErrors/SilenceUsage` 已启用，错误时输出 `error: ...` 字段到 stdout 且退出码非零；`--format json` 时错误输出 `{"error": "..."}`）；日志/进度条自动禁用
 - **root.go 变更**：flags 注册移到 `init()`（原在 `Execute()` 中，导致测试无法调用 `rootCmd.Execute()`）
 - `internal/service/query.go`（新增）：`GetStockSnapshot` / `GetKlineHistory`（limit 默认 30、fields 过滤、NaN→null）/ `ScreenJSON` / `BuildCandidates`（原 cmd/screen.go 并发筛选逻辑下沉，`IndicatorSnapshot` 新增 `BuyScore` 字段）/ `GetDBInfo` / `indicatorFieldsMap`（92 指标字段 snake_case 映射，NaN/Inf→null）
 - `internal/db/` 新增 DAO 方法：`IndicatorsDAO.GetHistory` / `GetLatestDateAll`、`KlineDAO.Count`、`StockDAO.Count`、`SyncLogDAO.HasSuccessToday`（当日幂等检查）/ `LatestFinishedAt`、`Database.Path()`（`GetDBInfo` 需要文件大小）
@@ -82,6 +82,14 @@ GoStock 是一个 Go 二进制命令行工具，用于**增量抓取** A 股行�
 - 新增测试文件 `internal/indicators/indicators_em_test.go`（8 个测试）：`SMAEM`/`RSI`/`DMI`（涨、跌两向）/`OBV`/`SAR`（上涨、反转、初始下跌）对齐断言，手工推导期望值
 - **注意**：OBV 是累加量，绝对值依赖历史起点——官网从上市日累加，本工具默认仅拉近 3 年，算法一致但绝对值仍可能不同（形态一致）；如需完全对齐需 `update --from <上市日> --codes <代码>` 拉全量历史后 `calc --full` 重算
 
+### 13. 输出格式全面切换为 TOON（`github.com/toon-format/toon-go`）
+TOON（Token-Oriented Object Notation）是紧凑序列化格式，面向 LLM 减少 token 消耗：
+- **`query` 组**（stock/kline/screen/info）：默认输出由 JSON 改为 TOON，新增持久化标志 `--format toon/json`（默认 toon）；错误输出跟随格式（TOON 为 `error: msg`，JSON 为 `{"error":"..."}`）
+- **`export --format`**：新增 `toon` 选项，默认由 `csv` 改为 `toon`（`WriteTOON`）
+- **`strategy run --output`**：新增 `toon` 选项，默认由 `table` 改为 `toon`（`renderCandidates` 增加 toon 分支 → `WriteScreenTOON`）
+- **service 层**：`internal/service/query.go` 的 6 个输出 struct（`StockSnapshot`/`KlineHistory`/`CandidateOut`/`ScreenResult`/`PeriodInfo`/`DBInfo`）补充 `toon` struct tag；`export.go` 重构出 `exportRowMaps`、`screen_output.go` 重构出 `candidateMaps` 供 JSON/TOON 双写共用
+- **注意**：toon 库不读取 `json` tag（缺 `toon` tag 时用 Go 字段名），新增输出 struct 必须成对维护 `json`+`toon` tag；`toon.Marshal` 输出不带结尾换行（与 `json.Encoder` 不同），所有 Writer 已手动补 `\n`；NaN/Inf 由 toon 编码为 `null`（JSON 会报错，TOON 更健壮）
+
 ## 架构（四层）
 
 ```
@@ -97,7 +105,7 @@ CLI 层，使用 `spf13/cobra`，与官方 `cobra-cli init` 风格一致。
 - `root.go`：根命令定义 + 全局参数（`--db`、`--verbose`、`--concurrency`、`--no-progress`、`--quiet`），flags 在 `init()` 注册
 - `initdb.go`：`init-db` 子命令
 - `sync.go`：`sync` 命令组（cron/人类用）：`daily`（一键每日，幂等）/`update`（增量抓取 K 线，`--codes`/`--all`/`--from`/`--adjust`）/`calc`（全量覆盖计算指标，`--codes`/`--all`）/`list-stocks`，自动记录 sync_log
-- `query.go`：`query` 命令组（agent 用，纯 JSON）：`stock`/`kline`/`screen`/`info`
+- `query.go`：`query` 命令组（agent 用，默认 TOON，`--format toon/json`）：`stock`/`kline`/`screen`/`info`
 - `render.go`：`renderCandidates`（screen/strategy 共用输出）
 - `export.go`：`export` 子命令（`--codes`/`--format`/`--output`/`--with-indicators`/`--from`/`--to`）
 - `strategy.go`：`strategy` 管理，包含 `save`/`load`/`list`/`delete`/`run` 子子命令，`run` 支持并发筛选
@@ -109,7 +117,7 @@ Handler 只做参数解析→调用 service→格式化输出，业务逻辑放�
 ### internal/service/
 业务逻辑层：
 - `screen.go`：`ScreenFilter`（17 个筛选条件）、`ParseFilters`、`Screen`、`Candidate`
-- `export.go`：`BuildExportRows`、`WriteCSV`、`WriteJSON`、`ExportRow`
+- `export.go`：`BuildExportRows`、`WriteCSV`、`WriteJSON`、`WriteTOON`、`WriteTable`、`ExportRow`
 - `calculate.go`：`computeAndStore`（读取全部K线，全量覆盖写入所有指标行）、`CalculateAll` / `CalculateAllWithProgress`（多只并发计算）
 - `fetch.go`：`SyncStockList`（全量市场列表同步）、`FetchAndStoreBatch`（增量 K 线拉取+落库）、`IsTradableAShare`、`FilterTradableStocks`、`CrawlerKlineToRow`
 
@@ -167,4 +175,4 @@ Handler 只做参数解析→调用 service→格式化输出，业务逻辑放�
 - 单元测试：DB DAO 用 `:memory:` SQLite，覆盖 CRUD + upsert + schema idempotency
 - service 层用内存 DB + fixture 数据，覆盖选股过滤、导出格式、计算编排
 - crawler 层以 JSON 解析反序列化测试为主，HTTP 集成依赖真实 API
-- 当前共 99 个测试，全部通过：`go test ./...`
+- 当前共 103 个测试，全部通过：`go test ./...`
